@@ -1,6 +1,6 @@
 import { ComponentOptions, PaymentComponent, PaymentMethod } from "../../payment-enabler/payment-enabler";
 import { AdyenBaseComponentBuilder } from "../base";
-import { KlarnaWidgetComponent } from "./klarna-widget";
+import { isKlarnaWidgetEnabled, KlarnaWidgetComponent } from "./klarna-widget";
 import { BaseOptions } from "../../payment-enabler/adyen-payment-enabler";
 import { ICore } from "@adyen/adyen-web";
 
@@ -11,10 +11,11 @@ import { ICore } from "@adyen/adyen-web";
  * https://docs.adyen.com/payment-methods/klarna/web-component/
  */
 export class KlarnaPayNowBuilder extends AdyenBaseComponentBuilder {
-  public componentHasSubmit = false;
-
   constructor(baseOptions: BaseOptions) {
     super(PaymentMethod.klarna_pay_now, baseOptions);
+    this.componentHasSubmit = !isKlarnaWidgetEnabled(
+      this.resolvePaymentComponentConfigOverride(PaymentMethod.klarna_pay_now),
+    );
   }
 
   build(config: ComponentOptions): PaymentComponent {

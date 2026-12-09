@@ -16,6 +16,15 @@ export type KlarnaWidgetConfiguration = KlarnaConfiguration & {
 };
 
 /**
+ * Tells whether a Klarna method pays through the Klarna widget.
+ *
+ * The redirect flow is the default. A merchant opts into the widget by setting `useKlarnaWidget: true` in the
+ * payment component configuration override of that method.
+ */
+export const isKlarnaWidgetEnabled = (configOverride?: Record<string, any>): boolean =>
+  configOverride?.useKlarnaWidget === true;
+
+/**
  * Klarna element that can run a check right before the Klarna widget authorizes the payment.
  *
  * With `useKlarnaWidget`, Klarna renders two buttons through the same `payButton` function. The first one
@@ -70,21 +79,25 @@ export class KlarnaWidgetElement extends Klarna {
 }
 
 /**
- * Base for the Klarna components that pay through the Klarna widget instead of a redirect.
+ * Base for the Klarna components that pay through a redirect, or through the Klarna widget when the merchant
+ * turns it on.
  *
- * The component renders its own buttons, so its builder must set `componentHasSubmit = false`. Checkout then
- * hides its pay button and passes `onPayButtonClick`, which runs on the widget button.
+ * With the widget, the component renders its own buttons, so its builder sets `componentHasSubmit = false`.
+ * Checkout then hides its pay button and passes `onPayButtonClick`, which runs on the widget button. With the
+ * redirect, checkout keeps its pay button and runs `onPayButtonClick` itself, so `beforeAuthorize` is not set.
  */
 export abstract class KlarnaWidgetComponent extends DefaultAdyenComponent {
   init(): void {
+    const useKlarnaWidget = isKlarnaWidgetEnabled(this.paymentComponentConfigOverride);
+
     this.component = new KlarnaWidgetElement(this.adyenCheckout, {
       // Override the default config with the one provided by the user
       ...this.paymentComponentConfigOverride,
       // Configuration that can not be overridden
       type: this.paymentMethod,
-      showPayButton: true,
-      useKlarnaWidget: true,
-      beforeAuthorize: this.componentOptions.onPayButtonClick,
+      showPayButton: this.componentOptions.showPayButton,
+      useKlarnaWidget,
+      ...(useKlarnaWidget && { beforeAuthorize: this.componentOptions.onPayButtonClick }),
     });
   }
 }

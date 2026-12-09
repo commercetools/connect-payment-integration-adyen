@@ -71,7 +71,7 @@ describe("DropinComponents.destroy", () => {
 });
 
 describe("DropinComponents onSubmit", () => {
-  const buildSubmittingDropin = () => {
+  const buildSubmittingDropin = (dropinConfigOverride: Record<string, any> = {}) => {
     const parentOnSubmit = vi.fn().mockResolvedValue(undefined);
     const onPayButtonClick = vi.fn().mockResolvedValue({});
     const adyenCheckout = { options: { onSubmit: parentOnSubmit } };
@@ -79,7 +79,7 @@ describe("DropinComponents onSubmit", () => {
     const dropin = new DropinComponents({
       adyenCheckout: adyenCheckout as any,
       dropinOptions: { onPayButtonClick },
-      dropinConfigOverride: {},
+      dropinConfigOverride,
       storedPaymentMethodsConfig: { isEnabled: false, storedPaymentMethods: [] } as any,
       processorUrl: "http://processor",
       sessionId: "session-id",
@@ -96,10 +96,30 @@ describe("DropinComponents onSubmit", () => {
     return { submit, parentOnSubmit, onPayButtonClick };
   };
 
-  test.each(["klarna", "klarna_paynow", "klarna_account"])(
-    "does not run onPayButtonClick on the first %s click, the widget runs it before authorizing",
-    async (paymentMethodType) => {
+  const klarnaMethods = [
+    { paymentMethodType: "klarna", configOverrideKey: "klarna_pay_later" },
+    { paymentMethodType: "klarna_paynow", configOverrideKey: "klarna_pay_now" },
+    { paymentMethodType: "klarna_account", configOverrideKey: "klarna_pay_overtime" },
+  ];
+
+  test.each(klarnaMethods)(
+    "runs onPayButtonClick before the $paymentMethodType redirect by default",
+    async ({ paymentMethodType }) => {
       const { submit, parentOnSubmit, onPayButtonClick } = buildSubmittingDropin();
+
+      await submit(paymentMethodType);
+
+      expect(onPayButtonClick).toHaveBeenCalledTimes(1);
+      expect(parentOnSubmit).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test.each(klarnaMethods)(
+    "does not run onPayButtonClick on the first $paymentMethodType click when the widget is on, the widget runs it before authorizing",
+    async ({ paymentMethodType, configOverrideKey }) => {
+      const { submit, parentOnSubmit, onPayButtonClick } = buildSubmittingDropin({
+        [configOverrideKey]: { useKlarnaWidget: true },
+      });
 
       await submit(paymentMethodType);
 

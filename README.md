@@ -465,6 +465,32 @@ A donation token is good for a single donation, so once one is charged (`Pending
    2. choose between using a new HMAC key by setting `ADYEN_NOTIFICATION_HMAC_DONATION_WEBHOOKS_KEY` or, if unset, the connector will use the HMAC key of `ADYEN_NOTIFICATION_HMAC_KEY`
 
 
+### Klarna widget
+
+By default, Klarna Pay later (`klarna_pay_later`), Pay now (`klarna_pay_now`) and Pay over time (`klarna_pay_overtime`) redirect the shopper to a page hosted by Klarna. Merchants can instead render the Klarna widget inline in the checkout, which keeps the shopper on the page and lets Klarna show its own credit disclosures (interest, instalments, late-payment costs) in the language and with the wording required in each market. Klarna B2B (Billie) always uses the redirect.
+
+With the widget, Klarna renders its own buttons and the checkout hides its pay button for that method. The first button ("Continue to Klarna") creates the payment and loads the widget, and the widget's pay button completes it. The checkout validations (`onPayButtonClick`) run once, when the shopper clicks the widget's pay button and right before Klarna authorizes the payment.
+
+#### Configuration
+
+Enable the widget per method with `useKlarnaWidget: true` in `ADYEN_PAYMENT_COMPONENTS_CONFIG`, using the commercetools payment method name as key. For web components:
+
+```
+ADYEN_PAYMENT_COMPONENTS_CONFIG={"klarna_pay_later":{"useKlarnaWidget":true},"klarna_pay_now":{"useKlarnaWidget":true},"klarna_pay_overtime":{"useKlarnaWidget":true}}
+```
+
+For the drop-in, nest the same keys under `"embedded"`:
+
+```
+ADYEN_PAYMENT_COMPONENTS_CONFIG={"embedded":{"klarna_pay_later":{"useKlarnaWidget":true}}}
+```
+
+#### Considerations
+
+- The widget loads Klarna's scripts in the checkout page, so a Content Security Policy must allow them.
+- The payment is created when the shopper clicks "Continue to Klarna", before the checkout validations run on the widget's pay button. If you combine Klarna with gift cards, test that flow before enabling the widget in production.
+- The integration relies on how Adyen Web renders the Klarna buttons, so check the Klarna flow after upgrading `@adyen/adyen-web`.
+
 ### Blocking payment methods per cart
 
 Merchants can hide specific payment methods for an individual cart by setting the optional `adyenBlockedPaymentMethods` custom field on it. The field must be of type `Set of String` and must be added to the custom type the cart already uses, since the connector does not create one. 

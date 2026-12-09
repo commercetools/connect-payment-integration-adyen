@@ -8,7 +8,7 @@ import {
 import { getPaymentMethodType } from "../payment-enabler/payment-method.helper";
 import { BaseOptions, StoredPaymentMethodsConfig } from "../payment-enabler/adyen-payment-enabler";
 import { ProcessorApiClient } from "../api/processor-api.client";
-import { KlarnaWidgetElement } from "../components/payment-methods/klarna-widget";
+import { isKlarnaWidgetEnabled, KlarnaWidgetElement } from "../components/payment-methods/klarna-widget";
 import {
   ICore,
   SubmitActions,
@@ -246,27 +246,9 @@ export class DropinComponents implements DropinComponent {
           ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.klarna_billie)],
           // Configuration that can not be overridden
         },
-        klarna: {
-          // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.klarna_pay_later)],
-          // Configuration that can not be overridden
-          useKlarnaWidget: true,
-          beforeAuthorize: this.dropinOptions.onPayButtonClick,
-        },
-        klarna_paynow: {
-          // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.klarna_pay_now)],
-          // Configuration that can not be overridden
-          useKlarnaWidget: true,
-          beforeAuthorize: this.dropinOptions.onPayButtonClick,
-        },
-        klarna_account: {
-          // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.klarna_pay_overtime)],
-          // Configuration that can not be overridden
-          useKlarnaWidget: true,
-          beforeAuthorize: this.dropinOptions.onPayButtonClick,
-        },
+        klarna: this.resolveKlarnaConfiguration(PaymentMethod.klarna_pay_later),
+        klarna_paynow: this.resolveKlarnaConfiguration(PaymentMethod.klarna_pay_now),
+        klarna_account: this.resolveKlarnaConfiguration(PaymentMethod.klarna_pay_overtime),
         molpay_ebanking_fpx_MY: {
           // Override the default config with the one provided by the user
           ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.fpx)],
@@ -362,6 +344,24 @@ export class DropinComponents implements DropinComponent {
         reject,
         data,
       );
+    };
+  }
+
+  /**
+   * Builds the Drop-in configuration of a Klarna method that supports the Klarna widget.
+   *
+   * The redirect flow is the default, so `beforeAuthorize` is left out and `onSubmit` runs `onPayButtonClick`
+   * before the redirect, like for any other method. When the merchant sets `useKlarnaWidget: true`,
+   * `onPayButtonClick` runs on the widget's pay button through `beforeAuthorize`, and `onSubmit` skips it.
+   */
+  private resolveKlarnaConfiguration(paymentMethod: PaymentMethod): Record<string, any> {
+    const configOverride = this.dropinConfigOverride[getPaymentMethodType(paymentMethod)];
+    const useKlarnaWidget = isKlarnaWidgetEnabled(configOverride);
+
+    return {
+      ...configOverride,
+      useKlarnaWidget,
+      ...(useKlarnaWidget && { beforeAuthorize: this.dropinOptions.onPayButtonClick }),
     };
   }
 
