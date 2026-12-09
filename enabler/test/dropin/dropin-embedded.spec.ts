@@ -1,10 +1,18 @@
 import { describe, test, expect, vi, beforeEach } from "vitest";
 
 const dropinRemove = vi.fn();
+const dropinInstances: Array<{ props: Record<string, any>; setStatus: ReturnType<typeof vi.fn> }> = [];
 
 vi.mock("@adyen/adyen-web", () => {
   class Dropin {
     remove = dropinRemove;
+    setStatus = vi.fn();
+    props: Record<string, any>;
+
+    constructor(_core: unknown, props: Record<string, any>) {
+      this.props = props;
+      dropinInstances.push(this);
+    }
   }
   // The builder only needs the payment method classes to exist; they are never instantiated here.
   const stub = class {};
@@ -59,5 +67,54 @@ describe("DropinComponents.destroy", () => {
     await dropin.destroy();
 
     expect(dropinRemove).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("DropinComponents onSubmit", () => {
+  const buildSubmittingDropin = () => {
+    const parentOnSubmit = vi.fn().mockResolvedValue(undefined);
+    const onPayButtonClick = vi.fn().mockResolvedValue({});
+    const adyenCheckout = { options: { onSubmit: parentOnSubmit } };
+
+    const dropin = new DropinComponents({
+      adyenCheckout: adyenCheckout as any,
+      dropinOptions: { onPayButtonClick },
+      dropinConfigOverride: {},
+      storedPaymentMethodsConfig: { isEnabled: false, storedPaymentMethods: [] } as any,
+      processorUrl: "http://processor",
+      sessionId: "session-id",
+    });
+    dropin.init();
+
+    const submit = (paymentMethodType: string) =>
+      adyenCheckout.options.onSubmit(
+        { data: { paymentMethod: { type: paymentMethodType } } },
+        dropinInstances[dropinInstances.length - 1],
+        {},
+      );
+
+    return { submit, parentOnSubmit, onPayButtonClick };
+  };
+
+  test.each(["klarna", "klarna_paynow", "klarna_account"])(
+    "does not run onPayButtonClick on the first %s click, the widget runs it before authorizing",
+    async (paymentMethodType) => {
+      const { submit, parentOnSubmit, onPayButtonClick } = buildSubmittingDropin();
+
+      await submit(paymentMethodType);
+
+      expect(onPayButtonClick).not.toHaveBeenCalled();
+      expect(parentOnSubmit).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test("runs onPayButtonClick before submitting a method without its own pay button hook", async () => {
+    const { submit, parentOnSubmit, onPayButtonClick } = buildSubmittingDropin();
+
+    await submit("scheme");
+
+    expect(onPayButtonClick).toHaveBeenCalledTimes(1);
+    expect(parentOnSubmit).toHaveBeenCalledTimes(1);
+    expect(onPayButtonClick.mock.invocationCallOrder[0]).toBeLessThan(parentOnSubmit.mock.invocationCallOrder[0]);
   });
 });

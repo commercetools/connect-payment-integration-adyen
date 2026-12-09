@@ -8,6 +8,7 @@ import {
 import { getPaymentMethodType } from "../payment-enabler/payment-method.helper";
 import { BaseOptions, StoredPaymentMethodsConfig } from "../payment-enabler/adyen-payment-enabler";
 import { ProcessorApiClient } from "../api/processor-api.client";
+import { KlarnaWidgetElement } from "../components/payment-methods/klarna-widget";
 import {
   ICore,
   SubmitActions,
@@ -20,7 +21,6 @@ import {
   Redirect,
   SepaDirectDebit,
   Twint,
-  Klarna,
   Bancontact,
   BcmcMobile,
   EPS,
@@ -161,7 +161,7 @@ export class DropinComponents implements DropinComponent {
         GooglePay,
         EPS,
         MolPayEBankingMY,
-        Klarna,
+        KlarnaWidgetElement,
         OnlineBankingPL,
         PayPal,
         Redirect,
@@ -250,16 +250,22 @@ export class DropinComponents implements DropinComponent {
           // Override the default config with the one provided by the user
           ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.klarna_pay_later)],
           // Configuration that can not be overridden
+          useKlarnaWidget: true,
+          beforeAuthorize: this.dropinOptions.onPayButtonClick,
         },
         klarna_paynow: {
           // Override the default config with the one provided by the user
           ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.klarna_pay_now)],
           // Configuration that can not be overridden
+          useKlarnaWidget: true,
+          beforeAuthorize: this.dropinOptions.onPayButtonClick,
         },
         klarna_account: {
           // Override the default config with the one provided by the user
           ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.klarna_pay_overtime)],
           // Configuration that can not be overridden
+          useKlarnaWidget: true,
+          beforeAuthorize: this.dropinOptions.onPayButtonClick,
         },
         molpay_ebanking_fpx_MY: {
           // Override the default config with the one provided by the user
@@ -328,10 +334,13 @@ export class DropinComponents implements DropinComponent {
 
     this.adyenCheckout.options.onSubmit = async (state: SubmitData, component: Dropin, actions: SubmitActions) => {
       const paymentMethod = state.data.paymentMethod.type;
-      const hasOnClick = component.props.paymentMethodsConfiguration?.[paymentMethod]?.onClick;
+      const paymentMethodConfiguration = component.props.paymentMethodsConfiguration?.[paymentMethod];
+      const runsOwnPayButtonClick = Boolean(
+        paymentMethodConfiguration?.onClick || paymentMethodConfiguration?.beforeAuthorize,
+      );
       const isIntermediateSplitPayment = this.isIntermediateSplitPayment(state);
 
-      if (!hasOnClick && !isIntermediateSplitPayment && this.dropinOptions?.onPayButtonClick) {
+      if (!runsOwnPayButtonClick && !isIntermediateSplitPayment && this.dropinOptions?.onPayButtonClick) {
         const cancelled = await this.runOnPayButtonClick(component);
         if (cancelled) return;
       }
