@@ -31,10 +31,10 @@
     "@fastify/autoload": "6.6.0",
     "@fastify/cors": "11.4.3",
     "@fastify/formbody": "9.0.2",
-    "@fastify/http-proxy": "11.7.1",
-    "@fastify/request-context": "7.0.5",
+    "@fastify/http-proxy": "11.7.2",
+    "@fastify/request-context": "7.0.6",
     "@fastify/static": "11.0.0",
-    "@fastify/type-provider-typebox": "6.3.0",
+    "@fastify/type-provider-typebox": "6.3.1",
     "@sinclair/typebox": "0.34.52",
     "dotenv": "18.0.10",
     "fastify": "5.12.8",
@@ -45,17 +45,17 @@
     "@eslint/eslintrc": "3.3.7",
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.4",
-    "@typescript-eslint/eslint-plugin": "8.74.0",
-    "@typescript-eslint/parser": "8.74.0",
+    "@typescript-eslint/eslint-plugin": "8.75.0",
+    "@typescript-eslint/parser": "8.75.0",
     "eslint": "10.16.0",
-    "eslint-config-prettier": "10.1.9",
+    "eslint-config-prettier": "10.2.0",
     "eslint-plugin-prettier": "5.5.7",
     "eslint-plugin-unused-imports": "4.4.1",
     "globals": "17.15.0",
-    "msw": "3.0.8",
+    "msw": "3.0.10",
     "node-fetch": "3.3.2",
     "nodemon": "3.1.14",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "ts-node": "10.9.2",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
@@ -67,18 +67,6 @@
         "ajv": "8.20.0",
         "dompurify": "3.5.1"
       }
-    },
-    "eslint": {
-      "minimatch": "11.0.12"
-    },
-    "@eslint/config-array": {
-      "minimatch": "11.0.12"
-    },
-    "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.12"
-    },
-    "glob": {
-      "minimatch": "11.0.12"
     },
     "nodemon": {
       "minimatch": "11.0.12"
