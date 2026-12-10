@@ -467,22 +467,22 @@ A donation token is good for a single donation, so once one is charged (`Pending
 
 ### Klarna widget
 
-By default, Klarna Pay later (`klarna_pay_later`), Pay now (`klarna_pay_now`) and Pay over time (`klarna_pay_overtime`) redirect the shopper to a page hosted by Klarna. Merchants can instead render the Klarna widget inline in the checkout, which keeps the shopper on the page and lets Klarna show its own credit disclosures (interest, instalments, late-payment costs) in the language and with the wording required in each market. Klarna B2B (Billie) always uses the redirect.
+By default, Klarna Pay later (`klarna`), Pay now (`klarna_paynow`) and Pay over time (`klarna_account`) redirect the shopper to a page hosted by Klarna. Merchants can instead render the Klarna widget inline in the checkout, which keeps the shopper on the page and lets Klarna show its own credit disclosures (interest, instalments, late-payment costs) in the language and with the wording required in each market. Klarna B2B (Billie) always uses the redirect.
 
 With the widget, Klarna renders its own buttons and the checkout hides its pay button for that method. The first button ("Continue to Klarna") creates the payment and loads the widget, and the widget's pay button completes it. The checkout validations (`onPayButtonClick`) run once, when the shopper clicks the widget's pay button and right before Klarna authorizes the payment.
 
 #### Configuration
 
-Enable the widget per method with `useKlarnaWidget: true` in `ADYEN_PAYMENT_COMPONENTS_CONFIG`, using the commercetools payment method name as key. For web components:
+Enable the widget per method with `useKlarnaWidget: true` in `ADYEN_PAYMENT_COMPONENTS_CONFIG`, using the payment method name as key. For web components:
 
 ```
-ADYEN_PAYMENT_COMPONENTS_CONFIG={"klarna_pay_later":{"useKlarnaWidget":true},"klarna_pay_now":{"useKlarnaWidget":true},"klarna_pay_overtime":{"useKlarnaWidget":true}}
+ADYEN_PAYMENT_COMPONENTS_CONFIG={"klarna":{"useKlarnaWidget":true},"klarna_paynow":{"useKlarnaWidget":true},"klarna_account":{"useKlarnaWidget":true}}
 ```
 
 For the drop-in, nest the same keys under `"embedded"`:
 
 ```
-ADYEN_PAYMENT_COMPONENTS_CONFIG={"embedded":{"klarna_pay_later":{"useKlarnaWidget":true}}}
+ADYEN_PAYMENT_COMPONENTS_CONFIG={"embedded":{"klarna":{"useKlarnaWidget":true}}}
 ```
 
 #### Considerations
