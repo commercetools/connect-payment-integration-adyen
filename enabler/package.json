@@ -1,7 +1,7 @@
 {
   "name": "enabler",
   "private": true,
-  "version": "5.33.0",
+  "version": "5.34.0",
   "type": "module",
   "engines": {
     "node": "^24.22.3",
