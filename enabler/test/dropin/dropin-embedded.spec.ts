@@ -97,9 +97,9 @@ describe("DropinComponents onSubmit", () => {
   };
 
   const klarnaMethods = [
-    { paymentMethodType: "klarna", configOverrideKey: "klarna_pay_later" },
-    { paymentMethodType: "klarna_paynow", configOverrideKey: "klarna_pay_now" },
-    { paymentMethodType: "klarna_account", configOverrideKey: "klarna_pay_overtime" },
+    { paymentMethodType: "klarna", commercetoolsKey: "klarna_pay_later" },
+    { paymentMethodType: "klarna_paynow", commercetoolsKey: "klarna_pay_now" },
+    { paymentMethodType: "klarna_account", commercetoolsKey: "klarna_pay_overtime" },
   ];
 
   test.each(klarnaMethods)(
@@ -116,15 +116,28 @@ describe("DropinComponents onSubmit", () => {
 
   test.each(klarnaMethods)(
     "does not run onPayButtonClick on the first $paymentMethodType click when the widget is on, the widget runs it before authorizing",
-    async ({ paymentMethodType, configOverrideKey }) => {
+    async ({ paymentMethodType }) => {
       const { submit, parentOnSubmit, onPayButtonClick } = buildSubmittingDropin({
-        [configOverrideKey]: { useKlarnaWidget: true },
+        [paymentMethodType]: { useKlarnaWidget: true },
       });
 
       await submit(paymentMethodType);
 
       expect(onPayButtonClick).not.toHaveBeenCalled();
       expect(parentOnSubmit).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test.each(klarnaMethods)(
+    "still turns on the $paymentMethodType widget with the commercetools key $commercetoolsKey",
+    async ({ paymentMethodType, commercetoolsKey }) => {
+      const { submit, onPayButtonClick } = buildSubmittingDropin({
+        [commercetoolsKey]: { useKlarnaWidget: true },
+      });
+
+      await submit(paymentMethodType);
+
+      expect(onPayButtonClick).not.toHaveBeenCalled();
     },
   );
 
@@ -136,5 +149,36 @@ describe("DropinComponents onSubmit", () => {
     expect(onPayButtonClick).toHaveBeenCalledTimes(1);
     expect(parentOnSubmit).toHaveBeenCalledTimes(1);
     expect(onPayButtonClick.mock.invocationCallOrder[0]).toBeLessThan(parentOnSubmit.mock.invocationCallOrder[0]);
+  });
+});
+
+describe("DropinComponents configuration overrides", () => {
+  const buildDropinConfiguration = (dropinConfigOverride: Record<string, any>) => {
+    const dropin = new DropinComponents({
+      adyenCheckout: { options: {} } as any,
+      dropinOptions: {},
+      dropinConfigOverride,
+      storedPaymentMethodsConfig: { isEnabled: false, storedPaymentMethods: [] } as any,
+      processorUrl: "http://processor",
+      sessionId: "session-id",
+    });
+    dropin.init();
+
+    return dropinInstances[dropinInstances.length - 1].props.paymentMethodsConfiguration;
+  };
+
+  test("reads an override by the Adyen name of the method", () => {
+    const configuration = buildDropinConfiguration({ bcmc: { brands: ["bcmc"] } });
+
+    expect(configuration.bcmc.brands).toEqual(["bcmc"]);
+  });
+
+  test("prefers the Adyen name over the commercetools name when both are set", () => {
+    const configuration = buildDropinConfiguration({
+      bancontactcard: { brands: ["visa"], hasHolderName: true },
+      bcmc: { brands: ["bcmc"] },
+    });
+
+    expect(configuration.bcmc).toEqual({ brands: ["bcmc"], hasHolderName: true });
   });
 });
