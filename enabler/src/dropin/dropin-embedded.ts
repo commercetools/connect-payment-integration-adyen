@@ -181,7 +181,7 @@ export class DropinComponents implements DropinComponent {
           buttonType: "pay" as any, // "pay" type is not included in Adyen's types, try to force it
           buttonColor: "black",
           // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.applepay)],
+          ...this.resolveConfigOverride(PaymentMethod.applepay),
           // Configuration that can not be overridden
           onClick: (resolve, reject) => {
             if (this.dropinOptions.onPayButtonClick) {
@@ -195,25 +195,25 @@ export class DropinComponents implements DropinComponent {
         },
         bcmc: {
           // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.bancontactcard)],
+          ...this.resolveConfigOverride(PaymentMethod.bancontactcard),
           // Configuration that can not be overridden
         },
         bcmc_mobile: {
           // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.bancontactmobile)],
+          ...this.resolveConfigOverride(PaymentMethod.bancontactmobile),
           // Configuration that can not be overridden
         },
         card: {
           hasHolderName: true,
           holderNameRequired: true,
           // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.card)],
+          ...this.dropinConfigOverride.card,
           // Configuration that can not be overridden
           enableStoreDetails: this.storedPaymentMethodsConfig.isEnabled,
           // Click to Pay recognizes the shopper by email, only known at runtime
           ...(this.shopperEmail && {
             clickToPayConfiguration: {
-              ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.card)]?.clickToPayConfiguration,
+              ...this.dropinConfigOverride.card?.clickToPayConfiguration,
               shopperEmail: this.shopperEmail,
             },
           }),
@@ -229,7 +229,7 @@ export class DropinComponents implements DropinComponent {
           buttonType: "pay",
           buttonSizeMode: "fill",
           // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.googlepay)],
+          ...this.resolveConfigOverride(PaymentMethod.googlepay),
           // Configuration that can not be overridden
           onClick: (resolve, reject) => {
             if (this.dropinOptions.onPayButtonClick) {
@@ -243,7 +243,7 @@ export class DropinComponents implements DropinComponent {
         },
         klarna_b2b: {
           // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.klarna_billie)],
+          ...this.resolveConfigOverride(PaymentMethod.klarna_billie),
           // Configuration that can not be overridden
         },
         klarna: this.resolveKlarnaConfiguration(PaymentMethod.klarna_pay_later),
@@ -251,12 +251,12 @@ export class DropinComponents implements DropinComponent {
         klarna_account: this.resolveKlarnaConfiguration(PaymentMethod.klarna_pay_overtime),
         molpay_ebanking_fpx_MY: {
           // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.fpx)],
+          ...this.resolveConfigOverride(PaymentMethod.fpx),
           // Configuration that can not be overridden
         },
         onlineBanking_PL: {
           // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.przelewy24)],
+          ...this.resolveConfigOverride(PaymentMethod.przelewy24),
           // Configuration that can not be overridden
         },
         paypal: {
@@ -264,7 +264,7 @@ export class DropinComponents implements DropinComponent {
           blockPayPalPayLaterButton: true,
           blockPayPalVenmoButton: true,
           // Override the default config with the one provided by the user
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.paypal)],
+          ...this.resolveConfigOverride(PaymentMethod.paypal),
           // Configuration that can not be overridden
           style: {
             disableMaxWidth: true,
@@ -281,19 +281,19 @@ export class DropinComponents implements DropinComponent {
           },
         },
         trustly: {
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.trustly)],
+          ...this.resolveConfigOverride(PaymentMethod.trustly),
         },
         mbway: {
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.mbway)],
+          ...this.resolveConfigOverride(PaymentMethod.mbway),
         },
         wechatpayQR: {
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.wechatpay)],
+          ...this.resolveConfigOverride(PaymentMethod.wechatpay),
         },
         zip: {
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.zip)],
+          ...this.resolveConfigOverride(PaymentMethod.zip),
         },
         econtext_stores: {
-          ...this.dropinConfigOverride[getPaymentMethodType(PaymentMethod.jcs)],
+          ...this.resolveConfigOverride(PaymentMethod.jcs),
         },
       },
     });
@@ -355,13 +355,27 @@ export class DropinComponents implements DropinComponent {
    * `onPayButtonClick` runs on the widget's pay button through `beforeAuthorize`, and `onSubmit` skips it.
    */
   private resolveKlarnaConfiguration(paymentMethod: PaymentMethod): Record<string, any> {
-    const configOverride = this.dropinConfigOverride[getPaymentMethodType(paymentMethod)];
+    const configOverride = this.resolveConfigOverride(paymentMethod);
     const useKlarnaWidget = isKlarnaWidgetEnabled(configOverride);
 
     return {
       ...configOverride,
       useKlarnaWidget,
       ...(useKlarnaWidget && { beforeAuthorize: this.dropinOptions.onPayButtonClick }),
+    };
+  }
+
+  /**
+   * Returns the merchant's configuration override for a payment method of the Drop-in.
+   *
+   * Overrides are keyed by the Adyen name of the method, the same key web components use. The commercetools
+   * name that earlier versions of the Drop-in read is still honoured so existing configurations keep working,
+   * and the Adyen name wins when both are set.
+   */
+  private resolveConfigOverride(paymentMethod: PaymentMethod): Record<string, any> {
+    return {
+      ...this.dropinConfigOverride[getPaymentMethodType(paymentMethod)],
+      ...this.dropinConfigOverride[paymentMethod],
     };
   }
 
