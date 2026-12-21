@@ -147,7 +147,7 @@ describe('adyen-payment.service - config, status & Apple Pay', () => {
     };
 
     vi.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(mockGetCartResultShippingModeSimple());
-    vi.spyOn(DefaultCartService.prototype, 'getPaymentAmount').mockResolvedValue(mockGetPaymentAmount);
+    vi.spyOn(DefaultCartService.prototype, 'getPlannedPaymentAmount').mockResolvedValue(mockGetPaymentAmount);
     vi.spyOn(PaymentsApi.prototype, 'paymentMethods').mockResolvedValue(mockAdyenPaymentMethodsResponse);
     vi.spyOn(FastifyContext, 'getAllowedPaymentMethodsFromContext').mockReturnValue(['card']);
 

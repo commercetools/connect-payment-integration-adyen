@@ -4,22 +4,19 @@ import {
   PaymentFailedData,
   UIElement,
 } from "@adyen/adyen-web";
-import { convertToAdyenLocale } from "../converters/locale.converter";
-import { AdyenInit } from "./adyen-init-session";
-import { AdyenEnablerOptions, BaseOptions } from "./adyen-payment-enabler";
-import { getPaymentMethodType, hasNativeRetrySheet } from "./payment-method.helper";
-import { ProcessorApiClient } from '../api/processor-api.client';
+import { convertToAdyenLocale } from "../../converters/locale.converter";
+import { AdyenEnablerOptions, BaseOptions } from "../adyen-payment-enabler";
+import { getPaymentMethodType, hasNativeRetrySheet } from "../payment-method.helper";
+import { ProcessorApiClient } from "../../api/processor-api.client";
+import { AdyenInitError } from "./adyen-init-error";
 
-class AdyenInitError extends Error {
-  sessionId: string;
-  constructor(message: string, sessionId?: string) {
-    super(message);
-    this.name = "AdyenInitError";
-    this.sessionId = sessionId;
-  }
-}
-
-export class AdyenInitWithAdvancedFlow implements AdyenInit {
+/**
+ * Starts Adyen Web without an Adyen session for the express checkout buttons (PayPal, Google Pay and Apple Pay).
+ *
+ * The processor provides the express configuration, and each express component makes its own payment calls,
+ * so this flow only wires the failure and error callbacks.
+ */
+export class AdyenExpressFlow {
   private initOptions: AdyenEnablerOptions;
   private apiClient: ProcessorApiClient;
   private applePayConfig?: { usesOwnCertificate: boolean };
@@ -34,6 +31,11 @@ export class AdyenInitWithAdvancedFlow implements AdyenInit {
     this.expressPaymentMethodsConfig = new Map();
   }
 
+  /**
+   * Loads the express configuration through the processor and starts Adyen Web with it.
+   *
+   * @returns The base options for the express components
+   */
   async init(): Promise<BaseOptions> {
     const adyenLocale = convertToAdyenLocale(this.initOptions.locale || "en-US");
 
@@ -90,10 +92,22 @@ export class AdyenInitWithAdvancedFlow implements AdyenInit {
     };
   }
 
+  /**
+   * Returns the express configuration of a payment method, as the processor provided it.
+   *
+   * @param type The Adyen payment method type
+   * @returns The configuration of the payment method, or undefined when the processor did not provide one
+   */
   getPaymentMethodConfig(type: string): { [key: string]: string } {
     return this.expressPaymentMethodsConfig.get(type);
   }
 
+  /**
+   * Reports an error to the merchant.
+   *
+   * @param opts.error The error
+   * @param opts.component The Adyen Web component that raised it
+   */
   private handleError(opts: { error: any; component: UIElement }) {
     if (this.initOptions.onError) {
       this.initOptions.onError(opts.error, {
@@ -102,6 +116,13 @@ export class AdyenInitWithAdvancedFlow implements AdyenInit {
     }
   }
 
+  /**
+   * Reports the end of a payment to the merchant.
+   *
+   * @param opts.isSuccess Whether the payment succeeded
+   * @param opts.component The Adyen Web component of the payment
+   * @param opts.paymentReference The reference of the payment, when there is one
+   */
   private handleComplete(opts: { isSuccess: boolean; component: UIElement; paymentReference?: string }) {
     if (this.initOptions.onComplete) {
       this.initOptions.onComplete({
@@ -112,6 +133,12 @@ export class AdyenInitWithAdvancedFlow implements AdyenInit {
     }
   }
 
+  /**
+   * Resolves the payment method type to report to the merchant for a component.
+   *
+   * @param component The Adyen Web component
+   * @returns The payment method type, or undefined when it is not supported
+   */
   private resolveMethodType(component: UIElement): { type: string } | undefined {
     try {
       return { type: getPaymentMethodType(component?.type) };

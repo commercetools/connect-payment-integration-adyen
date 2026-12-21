@@ -21,6 +21,15 @@ import { CancelOrderResponse } from '@adyen/api-library/lib/src/typings/checkout
 export type PaymentMethodsRequestDTO = Omit<PaymentMethodsRequest, 'amount' | 'merchantAccount'>;
 export type PaymentMethodsResponseDTO = PaymentMethodsResponse;
 
+export type CreateAdvancedSessionRequestDTO = Pick<PaymentMethodsRequest, 'shopperLocale' | 'channel'>;
+
+export type CreateAdvancedSessionResponseDTO = {
+  amount: { value: number; currency: string };
+  countryCode?: string;
+  shopperEmail?: string;
+  paymentMethods: PaymentMethodsResponse;
+};
+
 export type GetExpressConfigResponseDTO = {
   config: Omit<ConfigResponseSchemaDTO, 'storedPaymentMethodsConfig'>;
   methods: PaymentMethod[] | undefined;

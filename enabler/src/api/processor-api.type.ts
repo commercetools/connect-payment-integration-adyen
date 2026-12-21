@@ -1,5 +1,12 @@
 import { CTAmount, CocoStoredPaymentMethod } from '../payment-enabler/payment-enabler';
-import { CoreConfiguration, DonationCampaign, PaymentAction, RawPaymentMethod, ResultCode } from '@adyen/adyen-web';
+import {
+  CoreConfiguration,
+  DonationCampaign,
+  PaymentAction,
+  PaymentMethodsResponse,
+  RawPaymentMethod,
+  ResultCode,
+} from '@adyen/adyen-web';
 
 type AdyenEnvironment = CoreConfiguration['environment'];
 
@@ -8,6 +15,19 @@ type AdyenEnvironment = CoreConfiguration['environment'];
 export type CreateSessionRequest = { shopperLocale: string };
 export type CreateSessionResponse = {
   sessionData: { id: string; sessionData: string; shopperEmail?: string };
+};
+
+export type CreateAdvancedSessionRequest = { shopperLocale: string };
+export type CreateAdvancedSessionResponse = {
+  amount: { value: number; currency: string };
+  countryCode?: string;
+  shopperEmail?: string;
+  paymentMethods: PaymentMethodsResponse;
+};
+
+export type PaymentMethodsRequest = {
+  shopperLocale: string;
+  order?: { orderData: string; pspReference: string };
 };
 
 export type ConfigResponse = {

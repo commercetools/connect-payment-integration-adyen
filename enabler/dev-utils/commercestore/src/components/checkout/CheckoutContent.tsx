@@ -1,9 +1,8 @@
-import { useState } from 'react';
 import ComponentsTab from './ComponentsTab.tsx';
 import DropinTab from './DropinTab.tsx';
 import type { EnablerInstance, PaymentMethod, StoredPaymentMethod, CheckoutResult } from '../../types.ts';
 
-type TabId = 'components' | 'dropin';
+export type TabId = 'components' | 'dropin';
 
 interface CheckoutContentProps {
   enabler: EnablerInstance;
@@ -14,14 +13,16 @@ interface CheckoutContentProps {
   onSuccess: (result: CheckoutResult) => void;
   onError: (msg: string) => void;
   onSavedMethodRemoved: (id: string) => void;
+  activeTab: TabId | null;
+  onTabChange: (tab: TabId) => void;
 }
 
-export default function CheckoutContent({ enabler, paymentMethods, dropinMethods, savedMethods, isRecurringOrder, onSuccess, onError, onSavedMethodRemoved }: CheckoutContentProps) {
+export default function CheckoutContent({ enabler, paymentMethods, dropinMethods, savedMethods, isRecurringOrder, onSuccess, onError, onSavedMethodRemoved, activeTab: selectedTab, onTabChange }: CheckoutContentProps) {
   const hasComponents = paymentMethods.length > 0;
   const hasDropin = dropinMethods.length > 0;
 
   const defaultTab: TabId = hasComponents ? 'components' : 'dropin';
-  const [activeTab, setActiveTab] = useState<TabId>(defaultTab);
+  const activeTab: TabId = selectedTab ?? defaultTab;
 
   const tabs = [
     hasComponents && { id: 'components' as TabId, label: 'Components' },
@@ -37,7 +38,7 @@ export default function CheckoutContent({ enabler, paymentMethods, dropinMethods
         <div className="cs-tabs">
           {tabs.map(tab => (
             <button key={tab.id} className={`cs-tab ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}>
+              onClick={() => onTabChange(tab.id)}>
               {tab.label}
             </button>
           ))}

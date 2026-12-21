@@ -38,9 +38,8 @@ export default function DropinTab({ enabler, onError }: DropinTabProps) {
   return (
     <div className="cs-dropin-tab">
       {!mounted && <Spinner text="Loading drop-in..." />}
-      <div ref={containerRef} className="cs-dropin-mount" />
       {mounted && (
-        <div className="cs-pay-area">
+        <div className="cs-terms-area">
           <label className={`cs-terms ${termsError ? 'cs-terms--error' : ''}`}>
             <input
               type="checkbox"
@@ -51,6 +50,7 @@ export default function DropinTab({ enabler, onError }: DropinTabProps) {
           </label>
         </div>
       )}
+      <div ref={containerRef} className="cs-dropin-mount" />
     </div>
   );
 }

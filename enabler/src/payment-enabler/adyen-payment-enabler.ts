@@ -11,8 +11,11 @@ import {
   PaymentExpressBuilder,
   StoredComponentBuilder,
 } from "./payment-enabler";
-import { AdyenInitWithSessionFlow } from "./adyen-init-session";
-import { AdyenInitWithAdvancedFlow } from "./adyen-init-advanced";
+import { AdyenSessionFlow } from "./flows/session-flow";
+import { AdyenAdvancedFlow } from "./flows/advanced-flow";
+import { AdyenExpressFlow } from "./flows/express-flow";
+import { ConnectorConfigProvider } from "./flows/connector-config";
+import { ProcessorApiClient } from "../api/processor-api.client";
 import { SUPPORTED_DROPIN_METHODS, SUPPORTED_EXPRESS_METHODS, SUPPORTED_METHODS, SUPPORTED_STORED_METHODS, SupportedExpressMethod, SupportedMethod, SupportedStoredMethod } from "./constants";
 
 export type AdyenEnablerOptions = EnablerOptions & {
@@ -43,29 +46,68 @@ export type BaseOptions = {
   getRemainingAmount?: () => number;
 };
 
+/**
+ * The Adyen payment enabler. Each kind of builder runs on its own Adyen Web flow, started on first use:
+ *
+ * - Web components and stored payment method components use the session flow ({@link AdyenSessionFlow}).
+ * - The Drop-in uses the advanced flow ({@link AdyenAdvancedFlow}), so partial payments with orders created
+ *   through the processor keep working.
+ * - Express checkout buttons use the express flow ({@link AdyenExpressFlow}).
+ *
+ * The stored payment methods queries read the connector configuration directly and do not start any flow.
+ */
 export class AdyenPaymentEnabler implements PaymentEnabler {
-  private adyenInitWithSessionFlow: AdyenInitWithSessionFlow;
-  private adyenInitWithAdvancedFlow: AdyenInitWithAdvancedFlow;
+  private sessionFlow: AdyenSessionFlow;
+  private advancedFlow: AdyenAdvancedFlow;
+  private expressFlow: AdyenExpressFlow;
+  private connectorConfig: ConnectorConfigProvider;
   private sessionFlowBaseOptions: Promise<BaseOptions> | null = null;
   private advancedFlowBaseOptions: Promise<BaseOptions> | null = null;
+  private expressFlowBaseOptions: Promise<BaseOptions> | null = null;
 
   constructor(options: AdyenEnablerOptions) {
-    this.adyenInitWithSessionFlow = new AdyenInitWithSessionFlow(options);
-    this.adyenInitWithAdvancedFlow = new AdyenInitWithAdvancedFlow(options);
+    this.connectorConfig = new ConnectorConfigProvider(
+      new ProcessorApiClient({ processorUrl: options.processorUrl, sessionId: options.sessionId }),
+    );
+    this.sessionFlow = new AdyenSessionFlow({ initOptions: options, connectorConfig: this.connectorConfig });
+    this.advancedFlow = new AdyenAdvancedFlow({ initOptions: options, connectorConfig: this.connectorConfig });
+    this.expressFlow = new AdyenExpressFlow(options);
   }
 
-  private async getSessionFlowBaseOptions(): Promise<BaseOptions> {
+  /**
+   * Returns the base options of the session flow, starting it on first use.
+   *
+   * @returns The base options for the web components and the stored payment method components
+   */
+  private getSessionFlowBaseOptions(): Promise<BaseOptions> {
     if (!this.sessionFlowBaseOptions) {
-      this.sessionFlowBaseOptions = this.adyenInitWithSessionFlow.init();
+      this.sessionFlowBaseOptions = this.sessionFlow.init();
     }
     return this.sessionFlowBaseOptions;
   }
 
-  private async getAdvancedFlowBaseOptions(): Promise<BaseOptions> {
+  /**
+   * Returns the base options of the advanced flow, starting it on first use.
+   *
+   * @returns The base options for the Drop-in
+   */
+  private getAdvancedFlowBaseOptions(): Promise<BaseOptions> {
     if (!this.advancedFlowBaseOptions) {
-      this.advancedFlowBaseOptions = this.adyenInitWithAdvancedFlow.init();
+      this.advancedFlowBaseOptions = this.advancedFlow.init();
     }
     return this.advancedFlowBaseOptions;
+  }
+
+  /**
+   * Returns the base options of the express flow, starting it on first use.
+   *
+   * @returns The base options for the express checkout buttons
+   */
+  private getExpressFlowBaseOptions(): Promise<BaseOptions> {
+    if (!this.expressFlowBaseOptions) {
+      this.expressFlowBaseOptions = this.expressFlow.init();
+    }
+    return this.expressFlowBaseOptions;
   }
 
   async createComponentBuilder(type: SupportedMethod): Promise<PaymentComponentBuilder> {
@@ -86,7 +128,7 @@ export class AdyenPaymentEnabler implements PaymentEnabler {
   }
 
   async createDropinBuilder(type: DropinType): Promise<PaymentDropinBuilder> {
-    const baseOptions = await this.getSessionFlowBaseOptions();
+    const baseOptions = await this.getAdvancedFlowBaseOptions();
     if (!baseOptions.adyenCheckout) {
       throw new Error("AdyenPaymentEnabler not initialized");
     }
@@ -103,9 +145,9 @@ export class AdyenPaymentEnabler implements PaymentEnabler {
   }
 
   async createExpressBuilder(type: SupportedExpressMethod): Promise<PaymentExpressBuilder> {
-    const baseOptions = await this.getAdvancedFlowBaseOptions();
+    const baseOptions = await this.getExpressFlowBaseOptions();
     const paymentMethodConfig =
-      this.adyenInitWithAdvancedFlow.getPaymentMethodConfig(type);
+      this.expressFlow.getPaymentMethodConfig(type);
     if (!baseOptions.adyenCheckout) {
       throw new Error("AdyenPaymentEnabler not initialized");
     }
@@ -147,14 +189,14 @@ export class AdyenPaymentEnabler implements PaymentEnabler {
   }
 
   async isStoredPaymentMethodsEnabled(): Promise<boolean> {
-    const baseOptions = await this.getSessionFlowBaseOptions();
-    return !!baseOptions.storedPaymentMethodsConfig?.isEnabled;
+    const storedPaymentMethodsConfig = await this.connectorConfig.getStoredPaymentMethodsConfig();
+    return !!storedPaymentMethodsConfig?.isEnabled;
   }
 
   async getStoredPaymentMethods({ allowedMethodTypes }: { allowedMethodTypes: string[] }) {
-    const baseOptions = await this.getSessionFlowBaseOptions();
+    const storedPaymentMethodsConfig = await this.connectorConfig.getStoredPaymentMethodsConfig();
     const storedPaymentMethods =
-      baseOptions.storedPaymentMethodsConfig?.storedPaymentMethods
+      storedPaymentMethodsConfig?.storedPaymentMethods
         .map(({ token, ...storedPaymentMethod }) => storedPaymentMethod)
         .filter((method) => allowedMethodTypes.includes(method.type));
 

@@ -480,6 +480,12 @@ body {
   border-top: 1px solid #e8eaed;
 }
 
+.cs-terms-area {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #e8eaed;
+}
+
 .cs-terms {
   display: flex;
   align-items: center;

@@ -1,8 +1,11 @@
-import { balanceCheckResponseType, GiftCardElementData } from '@adyen/adyen-web';
+import { balanceCheckResponseType, GiftCardElementData, PaymentMethodsResponse } from '@adyen/adyen-web';
 import {
   ConfigResponse,
   CreateSessionRequest,
   CreateSessionResponse,
+  CreateAdvancedSessionRequest,
+  CreateAdvancedSessionResponse,
+  PaymentMethodsRequest,
   StoredPaymentMethodsResponse,
   CreatePaymentRequest,
   CreatePaymentResponse,
@@ -79,6 +82,33 @@ export class ProcessorApiClient {
       body: JSON.stringify(data),
     });
     if (!res.ok) throw new Error(`Failed to create session (${res.status})`);
+    return res.json();
+  }
+
+  /**
+   * Starts an advanced flow payment attempt and returns what Adyen Web needs to start without a session.
+   */
+  async createAdvancedSession(data: CreateAdvancedSessionRequest): Promise<CreateAdvancedSessionResponse> {
+    const res = await fetch(`${this.host}/advanced-sessions`, {
+      method: "POST",
+      headers: this.authHeaders,
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw await this.toApiError(res, "Failed to create advanced session");
+    return res.json();
+  }
+
+  /**
+   * Returns the payment methods of the cart, limited to the ones that can pay the rest of an order when
+   * one is passed.
+   */
+  async getPaymentMethods(data: PaymentMethodsRequest): Promise<PaymentMethodsResponse> {
+    const res = await fetch(`${this.host}/payment-methods`, {
+      method: "POST",
+      headers: this.authHeaders,
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw await this.toApiError(res, "Failed to get payment methods");
     return res.json();
   }
 

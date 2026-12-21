@@ -32,6 +32,8 @@ import {
   CreatePaymentRequestDTO,
   CreatePaymentResponseDTO,
   CreateSessionRequestDTO,
+  CreateAdvancedSessionRequestDTO,
+  CreateAdvancedSessionResponseDTO,
   CreateSessionResponseDTO,
   NotificationTokenizationDTO,
   NotificationRequestDTO,
@@ -55,6 +57,7 @@ import {
   getMerchantReturnUrlFromContext,
 } from '../libs/fastify/context/context';
 import { CreateSessionConverter } from './converters/create-session.converter';
+import { CreateAdvancedSessionConverter } from './converters/create-advanced-session.converter';
 import { CreatePaymentConverter } from './converters/create-payment.converter';
 import { ConfirmPaymentConverter } from './converters/confirm-payment.converter';
 import { NotificationConverter } from './converters/notification.converter';
@@ -138,6 +141,7 @@ export type AdyenPaymentServiceOptions = {
 export class AdyenPaymentService extends AbstractPaymentService {
   private paymentMethodsConverter: PaymentMethodsConverter;
   private createSessionConverter: CreateSessionConverter;
+  private createAdvancedSessionConverter: CreateAdvancedSessionConverter;
   private createPaymentConverter: CreatePaymentConverter;
   private confirmPaymentConverter: ConfirmPaymentConverter;
   private notificationConverter: NotificationConverter;
@@ -161,6 +165,7 @@ export class AdyenPaymentService extends AbstractPaymentService {
     this.orderService = opts.orderService;
     this.paymentMethodsConverter = new PaymentMethodsConverter(this.ctCartService);
     this.createSessionConverter = new CreateSessionConverter(this.ctCartService);
+    this.createAdvancedSessionConverter = new CreateAdvancedSessionConverter(this.ctCartService);
     this.createPaymentConverter = new CreatePaymentConverter(this.ctPaymentMethodService, this.ctCartService);
     this.confirmPaymentConverter = new ConfirmPaymentConverter();
     this.notificationConverter = new NotificationConverter(this.ctPaymentService);
@@ -324,9 +329,25 @@ export class AdyenPaymentService extends AbstractPaymentService {
     return this.paymentComponentsConverter.convertResponse();
   }
 
+  /**
+   * Returns the payment methods for the amount that is left to pay on the cart.
+   *
+   * It only reads: unlike {@link createAdvancedSession}, it never cancels the active Adyen orders of the cart,
+   * so the Drop-in can call it to refresh the payment methods of an ongoing partial payment.
+   *
+   * @param opts.data The payment methods request
+   * @returns The Adyen payment methods response, filtered by the allowed payment methods
+   */
   async getPaymentMethods(opts: { data: PaymentMethodsRequestDTO }): Promise<PaymentMethodsResponseDTO> {
-    const data = await this.paymentMethodsConverter.convertRequest({
+    const ctCart = await this.ctCartService.getCart({
+      id: getCartIdFromContext(),
+      expand: ['paymentInfo.payments[*]'],
+    });
+    const amountPlanned = await this.getPaymentPlannedAmount(ctCart);
+    const data = this.paymentMethodsConverter.convertRequest({
       data: opts.data,
+      cart: ctCart,
+      amountPlanned,
     });
 
     try {
@@ -367,6 +388,43 @@ export class AdyenPaymentService extends AbstractPaymentService {
       return {
         sessionData: this.createSessionConverter.convertResponse({ response: res }),
       };
+    } catch (e) {
+      throw wrapAdyenError(e);
+    }
+  }
+
+  /**
+   * Starts an advanced flow payment attempt, the counterpart of {@link createSession} for integrations that
+   * start Adyen Web without an Adyen session.
+   *
+   * When partial payments are enabled it first cancels the active Adyen orders of the cart, as the session
+   * creation does, because a partial payment cannot be resumed and has to start again.
+   *
+   * @param opts.data The advanced session request
+   * @returns The amount, country, shopper email and payment methods to start Adyen Web with
+   */
+  async createAdvancedSession(opts: {
+    data: CreateAdvancedSessionRequestDTO;
+  }): Promise<CreateAdvancedSessionResponseDTO> {
+    const ctCart = await this.ctCartService.getCart({
+      id: getCartIdFromContext(),
+      expand: ['paymentInfo.payments[*]'],
+    });
+
+    if (getConfig().adyenPartialPaymentsEnabled) {
+      await this.orderService.cancelCartActiveOrders(ctCart);
+    }
+
+    const amountPlanned = await this.getPaymentPlannedAmount(ctCart);
+    const request = this.createAdvancedSessionConverter.convertRequest({
+      data: opts.data,
+      cart: ctCart,
+      amountPlanned,
+    });
+
+    try {
+      const response = await AdyenApi().PaymentsApi.paymentMethods(request);
+      return this.createAdvancedSessionConverter.convertResponse({ request, response, cart: ctCart });
     } catch (e) {
       throw wrapAdyenError(e);
     }
