@@ -71,17 +71,16 @@ npm run connector:pre-undeploy
 
 Setup correct environment variables: check `processor/src/config/config.ts` for default values.
 
-Make sure commercetools client credential have at least the following permissions:
+When deployed, Connect generates the API client from `inheritAs.apiClient.scopes` in `connect.yaml`. To run the processor locally, create an API client with the same scopes and put its credentials in `.env`:
 
 - `manage_payments`
+- `manage_orders`
 - `view_sessions`
+- `view_api_clients`
 - `introspect_oauth_tokens`
-
-If the feature stored payment methods is enabled then the scopes must also include the scope: `manage_payment_methods`
-
-If recurring payments are enabled (`ADYEN_RECURRING_PAYMENTS_ENABLED`) then the scopes must also include the scope: `manage_recurring_payment_jobs`
-
-If Adyen Giving is enabled (`ADYEN_GIVING_ENABLED`) then the scopes must also include the scope: `manage_types`, needed to create the custom type that holds the donation details on the payment
+- `manage_payment_methods`, used by stored payment methods
+- `manage_recurring_payment_jobs`, used by recurring payments (`ADYEN_RECURRING_PAYMENTS_ENABLED`)
+- `manage_types`, used to create the custom types of payment method details, partial payments and Adyen Giving
 
 ```
 npm run dev
