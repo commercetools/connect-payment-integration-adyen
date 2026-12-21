@@ -1,12 +1,10 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
-import { Cart } from '@commercetools/connect-payments-sdk';
+import { Cart, CommercetoolsClient } from '@commercetools/connect-payments-sdk';
 import * as Config from '../../../src/config/config';
 import {
-  getRiskDataCartExpansions,
-  mapCoCoCartToAdyenRiskData,
-  RISK_DATA_CART_EXPANSIONS,
+  RISK_DATA_DISCOUNTS_QUERY,
+  RiskDataConverter,
   withRiskData,
-  withRiskDataExpansions,
 } from '../../../src/services/converters/risk-data.converter';
 import { mockGetCartResultShippingModeSimple } from '../../utils/mock-cart-data';
 
@@ -16,6 +14,44 @@ const money = (centAmount: number) => ({
   centAmount,
   fractionDigits: 2,
 });
+
+const localized = (en: string) => [
+  { locale: 'de', value: '' },
+  { locale: 'en', value: en },
+];
+
+const discountsResponse = {
+  data: {
+    cartDiscounts: {
+      results: [
+        {
+          id: 'cart-discount-code',
+          nameAllLocales: localized('Ten percent off'),
+          value: { type: 'relative', permyriad: 1000 },
+        },
+        { id: 'cart-discount-auto', nameAllLocales: localized('Five euro off'), value: { type: 'absolute' } },
+      ],
+    },
+    discountCodes: {
+      results: [{ id: 'discount-code-1', code: 'SUMMER10', cartDiscountRefs: [{ id: 'cart-discount-code' }] }],
+    },
+    productDiscounts: {
+      results: [
+        {
+          id: 'product-discount-1',
+          nameAllLocales: localized('Summer sale'),
+          value: { type: 'relative', permyriad: 2000 },
+        },
+      ],
+    },
+  },
+};
+
+const buildClient = (execute: () => Promise<unknown>) => {
+  const post = vi.fn().mockReturnValue({ execute });
+  const client = { graphql: () => ({ post }) } as unknown as CommercetoolsClient;
+  return { client, post };
+};
 
 const enableRiskData = (enabled: boolean) => {
   vi.spyOn(Config, 'getConfig').mockReturnValue({ ...Config.config, adyenRiskDataEnabled: enabled });
@@ -39,11 +75,7 @@ const buildDiscountedCart = (): Cart => {
           value: money(10000),
           discounted: {
             value: money(8000),
-            discount: {
-              typeId: 'product-discount',
-              id: 'product-discount-1',
-              obj: { name: { en: 'Summer sale' }, value: { type: 'relative', permyriad: 2000 } },
-            },
+            discount: { typeId: 'product-discount', id: 'product-discount-1' },
           },
         },
         totalPrice: money(14400),
@@ -54,15 +86,7 @@ const buildDiscountedCart = (): Cart => {
               value: money(7200),
               includedDiscounts: [
                 {
-                  discount: {
-                    typeId: 'cart-discount',
-                    id: 'cart-discount-code',
-                    obj: {
-                      name: { en: 'Ten percent off' },
-                      value: { type: 'relative', permyriad: 1000 },
-                      requiresDiscountCode: true,
-                    },
-                  },
+                  discount: { typeId: 'cart-discount', id: 'cart-discount-code' },
                   discountedAmount: money(800),
                 },
               ],
@@ -96,11 +120,7 @@ const buildDiscountedCart = (): Cart => {
     ],
     discountCodes: [
       {
-        discountCode: {
-          typeId: 'discount-code',
-          id: 'discount-code-1',
-          obj: { code: 'SUMMER10', cartDiscounts: [{ typeId: 'cart-discount', id: 'cart-discount-code' }] },
-        },
+        discountCode: { typeId: 'discount-code', id: 'discount-code-1' },
         state: 'MatchesCart',
       },
     ],
@@ -112,22 +132,14 @@ const buildDiscountedCart = (): Cart => {
       },
     ],
     discountOnTotalPrice: {
-      discountedAmount: money(800),
+      discountedAmount: money(500),
       includedDiscounts: [
         {
-          discount: {
-            typeId: 'cart-discount',
-            id: 'cart-discount-auto',
-            obj: { name: { de: '', en: 'Five euro off' }, value: { type: 'absolute', money: [money(500)] } },
-          },
+          discount: { typeId: 'cart-discount', id: 'cart-discount-auto' },
           discountedAmount: money(500),
         },
         {
-          discount: {
-            typeId: 'cart-discount',
-            id: 'cart-discount-not-applied',
-            obj: { name: { en: 'Not applied' }, value: { type: 'relative', permyriad: 100 } },
-          },
+          discount: { typeId: 'cart-discount', id: 'cart-discount-not-applied' },
           discountedAmount: money(0),
         },
       ],
@@ -152,123 +164,105 @@ describe('risk-data.converter', () => {
     vi.restoreAllMocks();
   });
 
-  describe('when ADYEN_RISK_DATA_ENABLED is disabled', () => {
-    test('it should not request any cart expansion', () => {
-      enableRiskData(false);
+  test('it should neither build risk data nor query commercetools when ADYEN_RISK_DATA_ENABLED is disabled', async () => {
+    enableRiskData(false);
+    const { client, post } = buildClient(async () => ({ body: discountsResponse }));
 
-      expect(getRiskDataCartExpansions()).toEqual([]);
-      expect(withRiskDataExpansions()).toEqual({});
+    const riskData = await new RiskDataConverter(client).convert(buildDiscountedCart());
+
+    expect(riskData).toEqual({});
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  test('it should map the basket and every applied discount with a single query for the discount details', async () => {
+    enableRiskData(true);
+    const { client, post } = buildClient(async () => ({ body: discountsResponse }));
+
+    const riskData = await new RiskDataConverter(client).convert(buildDiscountedCart());
+
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith({
+      body: {
+        query: RISK_DATA_DISCOUNTS_QUERY,
+        variables: {
+          cartDiscountsWhere: 'id in ("cart-discount-code", "cart-discount-auto")',
+          discountCodesWhere: 'id in ("discount-code-1")',
+          productDiscountsWhere: 'id in ("product-discount-1")',
+          withCartDiscounts: true,
+          withDiscountCodes: true,
+          withProductDiscounts: true,
+        },
+      },
     });
-
-    test('it should not build any risk data', () => {
-      enableRiskData(false);
-
-      expect(mapCoCoCartToAdyenRiskData(buildDiscountedCart())).toEqual({});
+    expect(riskData).toEqual({
+      'riskdata.basket.item1.itemID': 'product-id-1',
+      'riskdata.basket.item1.sku': 'variant-sku-1',
+      'riskdata.basket.item1.productTitle': 'Backpack',
+      'riskdata.basket.item1.quantity': '2',
+      'riskdata.basket.item1.amountPerItem': '7200',
+      'riskdata.basket.item1.currency': 'USD',
+      'riskdata.basket.item2.itemID': 'customLineItem-id-1',
+      'riskdata.basket.item2.productTitle': 'Gift wrapping',
+      'riskdata.basket.item2.quantity': '1',
+      'riskdata.basket.item2.amountPerItem': '475',
+      'riskdata.basket.item2.currency': 'USD',
+      'riskdata.promotions.promotion1.promotionName': 'Summer sale',
+      'riskdata.promotions.promotion1.promotionDiscountAmount': '4000',
+      'riskdata.promotions.promotion1.promotionDiscountCurrency': 'USD',
+      'riskdata.promotions.promotion1.promotionDiscountPercentage': '20',
+      'riskdata.promotions.promotion2.promotionCode': 'SUMMER10',
+      'riskdata.promotions.promotion2.promotionName': 'Ten percent off',
+      'riskdata.promotions.promotion2.promotionDiscountAmount': '1600',
+      'riskdata.promotions.promotion2.promotionDiscountCurrency': 'USD',
+      'riskdata.promotions.promotion2.promotionDiscountPercentage': '10',
+      'riskdata.promotions.promotion3.promotionDiscountAmount': '25',
+      'riskdata.promotions.promotion3.promotionDiscountCurrency': 'USD',
+      'riskdata.promotions.promotion3.promotionDiscountPercentage': '5',
+      'riskdata.promotions.promotion4.promotionName': 'Five euro off',
+      'riskdata.promotions.promotion4.promotionDiscountAmount': '800',
+      'riskdata.promotions.promotion4.promotionDiscountCurrency': 'USD',
     });
   });
 
-  describe('when ADYEN_RISK_DATA_ENABLED is enabled', () => {
-    test('it should request the discount expansions', () => {
-      enableRiskData(true);
+  test('it should fall back to the first non-empty name when the cart locale has no value', async () => {
+    enableRiskData(true);
+    const { client } = buildClient(async () => ({ body: discountsResponse }));
 
-      expect(getRiskDataCartExpansions()).toEqual(RISK_DATA_CART_EXPANSIONS);
-      expect(withRiskDataExpansions()).toEqual({ expand: RISK_DATA_CART_EXPANSIONS });
+    const riskData = await new RiskDataConverter(client).convert({ ...buildDiscountedCart(), locale: 'de' });
+
+    expect(riskData['riskdata.basket.item1.productTitle']).toBe('Rucksack');
+    expect(riskData['riskdata.basket.item2.productTitle']).toBe('Gift wrapping');
+    expect(riskData['riskdata.promotions.promotion4.promotionName']).toBe('Five euro off');
+  });
+
+  test('it should send the promotions without names, codes and fetched percentages when the query fails', async () => {
+    enableRiskData(true);
+    const { client } = buildClient(async () => {
+      throw new Error('insufficient_scope');
     });
 
-    test('it should map the basket items and every applied discount', () => {
-      enableRiskData(true);
+    const riskData = await new RiskDataConverter(client).convert(buildDiscountedCart());
 
-      const riskData = mapCoCoCartToAdyenRiskData(buildDiscountedCart());
-
-      expect(riskData).toEqual({
-        'riskdata.basket.item1.itemID': 'product-id-1',
-        'riskdata.basket.item1.sku': 'variant-sku-1',
-        'riskdata.basket.item1.productTitle': 'Backpack',
-        'riskdata.basket.item1.quantity': '2',
-        'riskdata.basket.item1.amountPerItem': '7200',
-        'riskdata.basket.item1.currency': 'USD',
-        'riskdata.basket.item2.itemID': 'customLineItem-id-1',
-        'riskdata.basket.item2.productTitle': 'Gift wrapping',
-        'riskdata.basket.item2.quantity': '1',
-        'riskdata.basket.item2.amountPerItem': '475',
-        'riskdata.basket.item2.currency': 'USD',
-        'riskdata.promotions.promotion1.promotionName': 'Summer sale',
-        'riskdata.promotions.promotion1.promotionDiscountAmount': '4000',
-        'riskdata.promotions.promotion1.promotionDiscountCurrency': 'USD',
-        'riskdata.promotions.promotion1.promotionDiscountPercentage': '20',
-        'riskdata.promotions.promotion2.promotionCode': 'SUMMER10',
-        'riskdata.promotions.promotion2.promotionName': 'Ten percent off',
-        'riskdata.promotions.promotion2.promotionDiscountAmount': '1600',
-        'riskdata.promotions.promotion2.promotionDiscountCurrency': 'USD',
-        'riskdata.promotions.promotion2.promotionDiscountPercentage': '10',
-        'riskdata.promotions.promotion3.promotionDiscountAmount': '25',
-        'riskdata.promotions.promotion3.promotionDiscountCurrency': 'USD',
-        'riskdata.promotions.promotion3.promotionDiscountPercentage': '5',
-        'riskdata.promotions.promotion4.promotionName': 'Five euro off',
-        'riskdata.promotions.promotion4.promotionDiscountAmount': '800',
-        'riskdata.promotions.promotion4.promotionDiscountCurrency': 'USD',
-      });
+    expect(riskData).toMatchObject({
+      'riskdata.basket.item1.sku': 'variant-sku-1',
+      'riskdata.promotions.promotion1.promotionDiscountAmount': '4000',
+      'riskdata.promotions.promotion2.promotionDiscountAmount': '1600',
+      'riskdata.promotions.promotion3.promotionDiscountPercentage': '5',
     });
+    expect(riskData).not.toHaveProperty('riskdata.promotions.promotion1.promotionName');
+    expect(riskData).not.toHaveProperty('riskdata.promotions.promotion2.promotionCode');
+    expect(riskData).not.toHaveProperty('riskdata.promotions.promotion2.promotionDiscountPercentage');
+  });
 
-    test('it should fall back to the first non-empty name when the cart locale has no value', () => {
-      enableRiskData(true);
-      const cart = { ...buildDiscountedCart(), locale: 'de' };
+  test('it should only map the basket and not query commercetools when the cart has no discounts', async () => {
+    enableRiskData(true);
+    const { client, post } = buildClient(async () => ({ body: discountsResponse }));
 
-      const riskData = mapCoCoCartToAdyenRiskData(cart);
+    const riskData = await new RiskDataConverter(client).convert(mockGetCartResultShippingModeSimple());
 
-      expect(riskData['riskdata.basket.item1.productTitle']).toBe('Rucksack');
-      expect(riskData['riskdata.basket.item2.productTitle']).toBe('Gift wrapping');
-      expect(riskData['riskdata.promotions.promotion4.promotionName']).toBe('Five euro off');
-    });
-
-    test('it should omit names, codes and percentages when the discount references are not expanded', () => {
-      enableRiskData(true);
-      const cart = buildDiscountedCart();
-      const [lineItem] = cart.lineItems;
-      const unexpandedCart = {
-        ...cart,
-        discountCodes: [{ ...cart.discountCodes[0], discountCode: { typeId: 'discount-code', id: 'discount-code-1' } }],
-        lineItems: [
-          {
-            ...lineItem,
-            price: {
-              ...lineItem.price,
-              discounted: { ...lineItem.price.discounted!, discount: { typeId: 'product-discount', id: 'pd-1' } },
-            },
-            discountedPricePerQuantity: [
-              {
-                quantity: 2,
-                discountedPrice: {
-                  value: money(7200),
-                  includedDiscounts: [
-                    { discount: { typeId: 'cart-discount', id: 'cart-discount-code' }, discountedAmount: money(800) },
-                  ],
-                },
-              },
-            ],
-          },
-        ],
-      } as Cart;
-
-      const riskData = mapCoCoCartToAdyenRiskData(unexpandedCart);
-
-      expect(riskData).toMatchObject({
-        'riskdata.promotions.promotion1.promotionDiscountAmount': '4000',
-        'riskdata.promotions.promotion2.promotionDiscountAmount': '1600',
-      });
-      expect(riskData).not.toHaveProperty('riskdata.promotions.promotion1.promotionName');
-      expect(riskData).not.toHaveProperty('riskdata.promotions.promotion2.promotionCode');
-      expect(riskData).not.toHaveProperty('riskdata.promotions.promotion2.promotionDiscountPercentage');
-    });
-
-    test('it should only map the basket when the cart has no discounts', () => {
-      enableRiskData(true);
-
-      const riskData = mapCoCoCartToAdyenRiskData(mockGetCartResultShippingModeSimple());
-
-      expect(Object.keys(riskData).some((key) => key.startsWith('riskdata.promotions'))).toBe(false);
-      expect(riskData['riskdata.basket.item1.sku']).toBe('variant-sku-1');
-    });
+    expect(post).not.toHaveBeenCalled();
+    expect(Object.keys(riskData).some((key) => key.startsWith('riskdata.promotions'))).toBe(false);
+    expect(riskData['riskdata.basket.item1.sku']).toBe('variant-sku-1');
   });
 
   describe('withRiskData', () => {

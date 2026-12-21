@@ -32,7 +32,7 @@ import {
 } from '../../config/stored-payment-methods.config';
 import { PaymentAmount } from '@commercetools/connect-payments-sdk/dist/commercetools/types/payment.type';
 import { AdyenApi } from '../../clients/adyen.client';
-import { mapCoCoCartToAdyenRiskData, withRiskData } from './risk-data.converter';
+import { RiskDataConverter, withRiskData } from './risk-data.converter';
 
 type ExpressPayment = {
   amountPlanned: PaymentAmount;
@@ -41,17 +41,22 @@ type ExpressPayment = {
 export class CreatePaymentConverter {
   private ctPaymentMethodService: CommercetoolsPaymentMethodService;
   private ctCartService: CommercetoolsCartService;
+  private riskDataConverter: RiskDataConverter;
 
-  constructor(ctPaymentMethodService: CommercetoolsPaymentMethodService, ctCartService: CommercetoolsCartService) {
+  constructor(
+    ctPaymentMethodService: CommercetoolsPaymentMethodService,
+    ctCartService: CommercetoolsCartService,
+    riskDataConverter: RiskDataConverter,
+  ) {
     this.ctPaymentMethodService = ctPaymentMethodService;
     this.ctCartService = ctCartService;
+    this.riskDataConverter = riskDataConverter;
   }
 
   public async convertRequest(opts: {
     data: CreatePaymentRequestDTO;
     cart: Cart;
     payment: Payment;
-    riskDataCart?: Cart;
   }): Promise<PaymentRequest> {
     const requestData = opts.data;
     const futureOrderNumber = getFutureOrderNumberFromContext();
@@ -60,7 +65,7 @@ export class CreatePaymentConverter {
     const shopperName = extractShopperName(opts.cart);
     const storedPaymentMethodsData = await this.populateStoredPaymentMethodsData(opts.data, opts.cart);
     const lineItems = mapCoCoCartItemsToAdyenLineItems(opts.cart, opts.data.paymentMethod?.type);
-    const riskData = mapCoCoCartToAdyenRiskData(opts.riskDataCart ?? opts.cart);
+    const riskData = await this.riskDataConverter.convert(opts.cart);
     return {
       ...requestData,
       amount: {
@@ -107,7 +112,7 @@ export class CreatePaymentConverter {
     const deliveryAddress = this.ctCartService.getOneShippingAddress({ cart: opts.cart });
     const shopperStatement = getShopperStatement();
     const lineItems = mapCoCoCartItemsToAdyenLineItems(opts.cart);
-    const riskData = mapCoCoCartToAdyenRiskData(opts.cart);
+    const riskData = await this.riskDataConverter.convert(opts.cart);
 
     const customersTokenDetailsFromAdyen = await AdyenApi().RecurringApi.getTokensForStoredPaymentDetails(
       opts.cart.customerId,
@@ -160,7 +165,6 @@ export class CreatePaymentConverter {
     data: CreatePaymentRequestDTO;
     cart: Cart;
     payment: ExpressPayment;
-    riskDataCart?: Cart;
   }): Promise<PaymentRequest> {
     const requestData = opts.data;
     const futureOrderNumber = getFutureOrderNumberFromContext();
@@ -168,7 +172,7 @@ export class CreatePaymentConverter {
     const shopperStatement = getShopperStatement();
     const shopperName = extractShopperName(opts.cart);
     const lineItems = mapCoCoCartItemsToAdyenLineItems(opts.cart, opts.data.paymentMethod?.type);
-    const riskData = mapCoCoCartToAdyenRiskData(opts.riskDataCart ?? opts.cart);
+    const riskData = await this.riskDataConverter.convert(opts.cart);
 
     return {
       ...requestData,

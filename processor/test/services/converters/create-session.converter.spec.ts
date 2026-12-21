@@ -5,7 +5,6 @@ import { CreateSessionConverter } from '../../../src/services/converters/create-
 import * as Helpers from '../../../src/services/converters/helper.converter';
 import * as FastifyContext from '../../../src/libs/fastify/context/context';
 import { paymentSDK } from '../../../src/payment-sdk';
-import * as RiskData from '../../../src/services/converters/risk-data.converter';
 
 describe('create-session.converter', () => {
   const converter = new CreateSessionConverter(paymentSDK.ctCartService);
@@ -56,28 +55,6 @@ describe('create-session.converter', () => {
       const result = converter.convertRequest({ data: {}, cart, amountPlanned });
 
       expect(result).not.toHaveProperty('blockedPaymentMethods');
-    });
-  });
-
-  describe('risk data', () => {
-    test('adds the risk data to the client additional data', () => {
-      vi.spyOn(RiskData, 'mapCoCoCartToAdyenRiskData').mockReturnValue({ 'riskdata.basket.item1.sku': 'sku-1' });
-
-      const result = converter.convertRequest({
-        data: { additionalData: { 'client.key': 'value' } },
-        cart,
-        amountPlanned,
-      });
-
-      expect(result.additionalData).toEqual({ 'client.key': 'value', 'riskdata.basket.item1.sku': 'sku-1' });
-    });
-
-    test('omits additionalData when there is no risk data', () => {
-      vi.spyOn(RiskData, 'mapCoCoCartToAdyenRiskData').mockReturnValue({});
-
-      const result = converter.convertRequest({ data: {}, cart, amountPlanned });
-
-      expect(result).not.toHaveProperty('additionalData');
     });
   });
 });

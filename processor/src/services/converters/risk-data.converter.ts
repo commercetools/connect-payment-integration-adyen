@@ -1,37 +1,63 @@
-import { Cart, CurrencyConverters, LocalizedString } from '@commercetools/connect-payments-sdk';
+import { Cart, CommercetoolsClient, CurrencyConverters, LocalizedString } from '@commercetools/connect-payments-sdk';
 import { getConfig } from '../../config/config';
 import { CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING } from '../../constants/currencies';
+import { log } from '../../libs/logger';
 import { mapCoCoCustomLineItemToAdyenLineItem, mapCoCoLineItemToAdyenLineItem } from './helper.converter';
 
 /**
- * Cart reference expansions needed to resolve the name, code and value of every discount applied to the cart.
+ * Fetches, in a single request, the details of the discounts applied to a cart that the cart itself
+ * does not carry: the name and value of cart and product discounts, and the code of discount codes.
  */
-export const RISK_DATA_CART_EXPANSIONS = [
-  'discountCodes[*].discountCode',
-  'lineItems[*].price.discounted.discount',
-  'lineItems[*].discountedPricePerQuantity[*].discountedPrice.includedDiscounts[*].discount',
-  'customLineItems[*].discountedPricePerQuantity[*].discountedPrice.includedDiscounts[*].discount',
-  'discountOnTotalPrice.includedDiscounts[*].discount',
-  'shippingInfo.discountedPrice.includedDiscounts[*].discount',
-  'shipping[*].shippingInfo.discountedPrice.includedDiscounts[*].discount',
-];
+export const RISK_DATA_DISCOUNTS_QUERY = `query RiskDataDiscounts(
+  $cartDiscountsWhere: String!
+  $discountCodesWhere: String!
+  $productDiscountsWhere: String!
+  $withCartDiscounts: Boolean!
+  $withDiscountCodes: Boolean!
+  $withProductDiscounts: Boolean!
+) {
+  cartDiscounts(where: $cartDiscountsWhere, limit: 500) @include(if: $withCartDiscounts) {
+    results {
+      id
+      nameAllLocales { locale value }
+      value { type ... on RelativeDiscountValue { permyriad } }
+    }
+  }
+  discountCodes(where: $discountCodesWhere, limit: 500) @include(if: $withDiscountCodes) {
+    results {
+      id
+      code
+      cartDiscountRefs { id }
+    }
+  }
+  productDiscounts(where: $productDiscountsWhere, limit: 500) @include(if: $withProductDiscounts) {
+    results {
+      id
+      nameAllLocales { locale value }
+      value { type ... on RelativeDiscountValue { permyriad } }
+    }
+  }
+}`;
 
 export type AdyenRiskData = Record<string, string>;
+
+type CartForRiskData = Pick<
+  Cart,
+  | 'id'
+  | 'locale'
+  | 'lineItems'
+  | 'customLineItems'
+  | 'discountCodes'
+  | 'discountOnTotalPrice'
+  | 'shippingInfo'
+  | 'shipping'
+  | 'directDiscounts'
+  | 'totalPrice'
+>;
 
 type DiscountReference = {
   typeId: string;
   id: string;
-  obj?: unknown;
-};
-
-type ExpandedDiscount = {
-  name?: LocalizedString;
-  value?: { type: string; permyriad?: number };
-};
-
-type ExpandedDiscountCode = {
-  code: string;
-  cartDiscounts: { id: string }[];
 };
 
 type DiscountPortion = {
@@ -44,57 +70,138 @@ type Promotion = {
   centAmount: number;
 };
 
-type CartForRiskData = Pick<
-  Cart,
-  | 'locale'
-  | 'lineItems'
-  | 'customLineItems'
-  | 'discountCodes'
-  | 'discountOnTotalPrice'
-  | 'shippingInfo'
-  | 'shipping'
-  | 'directDiscounts'
-  | 'totalPrice'
->;
-
-/**
- * Returns the cart expansions to request when the cart is fetched to build a payment request.
- *
- * @returns The risk data expansions when ADYEN_RISK_DATA_ENABLED is enabled, otherwise an empty list.
- */
-export const getRiskDataCartExpansions = (): string[] => {
-  return getConfig().adyenRiskDataEnabled ? RISK_DATA_CART_EXPANSIONS : [];
+type DiscountValue = {
+  type: string;
+  permyriad?: number;
 };
 
-/**
- * Returns the `expand` option to pass to `getCart` so the risk data can resolve discount names and codes.
- *
- * @returns An object with the risk data expansions when ADYEN_RISK_DATA_ENABLED is enabled, otherwise an empty object.
- */
-export const withRiskDataExpansions = (): { expand?: string[] } => {
-  const expand = getRiskDataCartExpansions();
-  return expand.length > 0 ? { expand } : {};
+type DiscountDetails = {
+  name?: LocalizedString;
+  value?: DiscountValue;
 };
 
-/**
- * Builds the Adyen `additionalData.riskdata.*` entries from the cart: one basket entry per line item and
- * custom line item, and one promotion entry per discount that reduced the cart total.
- * Fields without a value are omitted. Names and codes are only resolved when the cart was fetched
- * with {@link RISK_DATA_CART_EXPANSIONS}.
- *
- * @param cart - The cart being paid.
- * @returns The risk data entries, or an empty object when ADYEN_RISK_DATA_ENABLED is disabled.
- */
-export const mapCoCoCartToAdyenRiskData = (cart: CartForRiskData): AdyenRiskData => {
-  if (!getConfig().adyenRiskDataEnabled) {
-    return {};
-  }
+type FetchedDiscounts = {
+  cartDiscounts: Map<string, DiscountDetails>;
+  productDiscounts: Map<string, DiscountDetails>;
+  codesByCartDiscountId: Map<string, string>;
+};
 
-  return {
-    ...mapBasketItems(cart),
-    ...mapPromotions(cart),
+type GraphQLDiscount = {
+  id: string;
+  nameAllLocales: { locale: string; value: string }[];
+  value: DiscountValue;
+};
+
+type GraphQLDiscountCode = {
+  id: string;
+  code: string;
+  cartDiscountRefs: { id: string }[];
+};
+
+type RiskDataDiscountsResponse = {
+  data?: {
+    cartDiscounts?: { results: GraphQLDiscount[] };
+    discountCodes?: { results: GraphQLDiscountCode[] };
+    productDiscounts?: { results: GraphQLDiscount[] };
   };
 };
+
+/**
+ * Builds the Adyen `additionalData.riskdata.*` entries of a payment request from the cart.
+ */
+export class RiskDataConverter {
+  private readonly ctClient: CommercetoolsClient;
+
+  constructor(ctClient: CommercetoolsClient) {
+    this.ctClient = ctClient;
+  }
+
+  /**
+   * Builds one basket entry per line item and custom line item, and one promotion entry per discount
+   * that reduced the cart total. Fields without a value are omitted.
+   * The names, codes and percentages of the discounts are fetched in a single GraphQL request, only when
+   * the cart has discounts. If that request fails, the promotions are sent without them.
+   *
+   * @param cart - The cart being paid.
+   * @returns The risk data entries, or an empty object when ADYEN_RISK_DATA_ENABLED is disabled.
+   */
+  public async convert(cart: CartForRiskData): Promise<AdyenRiskData> {
+    if (!getConfig().adyenRiskDataEnabled) {
+      return {};
+    }
+
+    const promotions = collectPromotions(cart).filter((promotion) => promotion.centAmount > 0);
+    const discounts = await this.fetchDiscounts(cart, promotions);
+
+    return {
+      ...mapBasketItems(cart),
+      ...mapPromotions(cart, promotions, discounts),
+    };
+  }
+
+  /**
+   * Fetches the cart discounts, product discounts and discount codes referenced by the promotions.
+   *
+   * @param cart - The cart being paid.
+   * @param promotions - The promotions applied to the cart.
+   * @returns The fetched discount details, empty when there is nothing to fetch or the request fails.
+   */
+  private async fetchDiscounts(cart: CartForRiskData, promotions: Promotion[]): Promise<FetchedDiscounts> {
+    const fetchedDiscounts: FetchedDiscounts = {
+      cartDiscounts: new Map(),
+      productDiscounts: new Map(),
+      codesByCartDiscountId: new Map(),
+    };
+
+    const cartDiscountIds = getDiscountIds(promotions, 'cart-discount');
+    const productDiscountIds = getDiscountIds(promotions, 'product-discount');
+    const discountCodeIds = cartDiscountIds.length > 0 ? cart.discountCodes.map((code) => code.discountCode.id) : [];
+
+    if (cartDiscountIds.length === 0 && productDiscountIds.length === 0) {
+      return fetchedDiscounts;
+    }
+
+    try {
+      const response = await this.ctClient
+        .graphql()
+        .post({
+          body: {
+            query: RISK_DATA_DISCOUNTS_QUERY,
+            variables: {
+              cartDiscountsWhere: buildIdPredicate(cartDiscountIds),
+              discountCodesWhere: buildIdPredicate(discountCodeIds),
+              productDiscountsWhere: buildIdPredicate(productDiscountIds),
+              withCartDiscounts: cartDiscountIds.length > 0,
+              withDiscountCodes: discountCodeIds.length > 0,
+              withProductDiscounts: productDiscountIds.length > 0,
+            },
+          },
+        })
+        .execute();
+
+      const data = (response.body as RiskDataDiscountsResponse).data;
+
+      data?.cartDiscounts?.results.forEach((discount) =>
+        fetchedDiscounts.cartDiscounts.set(discount.id, toDiscountDetails(discount)),
+      );
+      data?.productDiscounts?.results.forEach((discount) =>
+        fetchedDiscounts.productDiscounts.set(discount.id, toDiscountDetails(discount)),
+      );
+      data?.discountCodes?.results.forEach((discountCode) =>
+        discountCode.cartDiscountRefs.forEach((cartDiscount) =>
+          fetchedDiscounts.codesByCartDiscountId.set(cartDiscount.id, discountCode.code),
+        ),
+      );
+    } catch (error) {
+      log.warn('Could not fetch the cart discounts for the Adyen risk data, sending promotions without names.', {
+        cartId: cart.id,
+        error,
+      });
+    }
+
+    return fetchedDiscounts;
+  }
+}
 
 /**
  * Adds the risk data to the additional data of an Adyen request, keeping any additional data already present.
@@ -132,7 +239,6 @@ const mapBasketItems = (cart: CartForRiskData): AdyenRiskData => {
 
   const customLineItems = cart.customLineItems.map((customLineItem) => ({
     itemID: customLineItem.id,
-    sku: undefined,
     productTitle: getLocalizedValue(customLineItem.name, cart.locale),
     quantity: customLineItem.quantity,
     amountPerItem: mapCoCoCustomLineItemToAdyenLineItem(customLineItem).amountIncludingTax,
@@ -148,38 +254,46 @@ const mapBasketItems = (cart: CartForRiskData): AdyenRiskData => {
 };
 
 /**
- * Maps every discount that reduced the cart total to `riskdata.promotions.promotion<N>.*` entries.
- * Product discounts, cart discounts and direct discounts are aggregated per discount over line items,
- * custom line items, the total price and shipping.
+ * Maps the promotions to `riskdata.promotions.promotion<N>.*` entries.
  *
  * @param cart - The cart being paid.
+ * @param promotions - The promotions applied to the cart, with their aggregated amount.
+ * @param discounts - The fetched details of the discounts.
  * @returns The promotion entries, numbered from 1.
  */
-const mapPromotions = (cart: CartForRiskData): AdyenRiskData => {
+const mapPromotions = (cart: CartForRiskData, promotions: Promotion[], discounts: FetchedDiscounts): AdyenRiskData => {
   const currencyCode = cart.totalPrice.currencyCode;
 
-  return collectPromotions(cart)
-    .filter((promotion) => promotion.centAmount > 0)
-    .reduce<AdyenRiskData>((riskData, promotion, index) => {
-      return {
-        ...riskData,
-        ...toRiskDataEntries(`riskdata.promotions.promotion${index + 1}`, {
-          promotionCode: getPromotionCode(promotion.discount, cart),
-          promotionName: getPromotionName(promotion.discount, cart.locale),
-          promotionDiscountAmount: CurrencyConverters.convertWithMapping({
-            mapping: CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING,
-            amount: promotion.centAmount,
-            currencyCode,
-          }),
-          promotionDiscountCurrency: currencyCode,
-          promotionDiscountPercentage: getPromotionPercentage(promotion.discount, cart),
+  return promotions.reduce<AdyenRiskData>((riskData, promotion, index) => {
+    const details = getDiscountDetails(promotion.discount, cart, discounts);
+
+    return {
+      ...riskData,
+      ...toRiskDataEntries(`riskdata.promotions.promotion${index + 1}`, {
+        promotionCode:
+          promotion.discount.typeId === 'cart-discount'
+            ? discounts.codesByCartDiscountId.get(promotion.discount.id)
+            : undefined,
+        promotionName: getLocalizedValue(details?.name, cart.locale),
+        promotionDiscountAmount: CurrencyConverters.convertWithMapping({
+          mapping: CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING,
+          amount: promotion.centAmount,
+          currencyCode,
         }),
-      };
-    }, {});
+        promotionDiscountCurrency: currencyCode,
+        promotionDiscountPercentage:
+          details?.value?.type === 'relative' && details.value.permyriad !== undefined
+            ? details.value.permyriad / 100
+            : undefined,
+      }),
+    };
+  }, {});
 };
 
 /**
- * Collects the total discounted amount per discount, in the order the discounts first appear in the cart.
+ * Collects the total discounted amount per discount over line items, custom line items, the total price and
+ * shipping, in the order the discounts first appear in the cart. Product discounts, cart discounts and direct
+ * discounts are all included, whether they apply to items or to the whole cart.
  *
  * @param cart - The cart being paid.
  * @returns One entry per discount with its aggregated discounted amount in cents.
@@ -225,53 +339,65 @@ const collectPromotions = (cart: CartForRiskData): Promotion[] => {
 };
 
 /**
- * Resolves the code the customer entered for a cart discount that requires a discount code.
+ * Returns the name and value of a discount: from the fetched discounts for cart and product discounts,
+ * and from the cart for direct discounts, which have no name.
  *
  * @param discount - The discount reference.
  * @param cart - The cart being paid.
- * @returns The discount code, or undefined when the discount is not linked to an expanded discount code.
+ * @param discounts - The fetched details of the discounts.
+ * @returns The discount details, or undefined when they are not available.
  */
-const getPromotionCode = (discount: DiscountReference, cart: CartForRiskData): string | undefined => {
-  if (discount.typeId !== 'cart-discount') {
-    return undefined;
+const getDiscountDetails = (
+  discount: DiscountReference,
+  cart: CartForRiskData,
+  discounts: FetchedDiscounts,
+): DiscountDetails | undefined => {
+  switch (discount.typeId) {
+    case 'cart-discount':
+      return discounts.cartDiscounts.get(discount.id);
+    case 'product-discount':
+      return discounts.productDiscounts.get(discount.id);
+    case 'direct-discount':
+      return { value: cart.directDiscounts?.find((directDiscount) => directDiscount.id === discount.id)?.value };
+    default:
+      return undefined;
   }
-
-  const discountCode = cart.discountCodes
-    .map((discountCodeInfo) => discountCodeInfo.discountCode.obj as ExpandedDiscountCode | undefined)
-    .find((code) => code?.cartDiscounts.some((cartDiscount) => cartDiscount.id === discount.id));
-
-  return discountCode?.code;
 };
 
 /**
- * Resolves the name of a product discount or cart discount in the cart locale.
+ * Returns the IDs of the promotions that reference the given discount type.
  *
- * @param discount - The discount reference.
- * @param locale - The cart locale, if any.
- * @returns The discount name, or undefined when the reference is not expanded or has no name.
+ * @param promotions - The promotions applied to the cart, one per discount.
+ * @param typeId - The discount reference type, for example `cart-discount`.
+ * @returns The discount IDs.
  */
-const getPromotionName = (discount: DiscountReference, locale?: string): string | undefined => {
-  if (discount.typeId !== 'cart-discount' && discount.typeId !== 'product-discount') {
-    return undefined;
-  }
-
-  return getLocalizedValue((discount.obj as ExpandedDiscount | undefined)?.name, locale);
+const getDiscountIds = (promotions: Promotion[], typeId: string): string[] => {
+  return promotions
+    .filter((promotion) => promotion.discount.typeId === typeId)
+    .map((promotion) => promotion.discount.id);
 };
 
 /**
- * Resolves the percentage of a relative discount, for example 30 for a 30% discount.
+ * Builds a query predicate that matches the given IDs.
  *
- * @param discount - The discount reference.
- * @param cart - The cart being paid, used to resolve direct discounts.
- * @returns The percentage, or undefined when the discount is not relative or its value cannot be resolved.
+ * @param ids - The resource IDs.
+ * @returns The predicate, or a predicate that matches nothing when there are no IDs.
  */
-const getPromotionPercentage = (discount: DiscountReference, cart: CartForRiskData): number | undefined => {
-  const value =
-    discount.typeId === 'direct-discount'
-      ? cart.directDiscounts?.find((directDiscount) => directDiscount.id === discount.id)?.value
-      : (discount.obj as ExpandedDiscount | undefined)?.value;
+const buildIdPredicate = (ids: string[]): string => {
+  return ids.length > 0 ? `id in (${ids.map((id) => JSON.stringify(id)).join(', ')})` : 'id = ""';
+};
 
-  return value?.type === 'relative' && value.permyriad !== undefined ? value.permyriad / 100 : undefined;
+/**
+ * Converts a discount returned by GraphQL to its name and value.
+ *
+ * @param discount - The GraphQL discount.
+ * @returns The discount details with the name as a localized string.
+ */
+const toDiscountDetails = (discount: GraphQLDiscount): DiscountDetails => {
+  return {
+    name: Object.fromEntries(discount.nameAllLocales.map((name) => [name.locale, name.value])),
+    value: discount.value,
+  };
 };
 
 /**

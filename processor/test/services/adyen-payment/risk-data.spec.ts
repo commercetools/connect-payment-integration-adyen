@@ -7,7 +7,6 @@ import * as Config from '../../../src/config/config';
 import * as FastifyContext from '../../../src/libs/fastify/context/context';
 import { CreatePaymentRequestDTO } from '../../../src/dtos/adyen-payment.dto';
 import { AdyenPaymentService } from '../../../src/services/adyen-payment.service';
-import { RISK_DATA_CART_EXPANSIONS } from '../../../src/services/converters/risk-data.converter';
 import { mockGetCartResultShippingModeSimple } from '../../utils/mock-cart-data';
 import {
   mockAdyenCreatePaymentResponse,
@@ -28,46 +27,44 @@ describe('adyen-payment.service - risk data', () => {
 
   const mockCreatePaymentFlow = () => {
     const cart = mockGetCartResultShippingModeSimple();
-    const getCartSpy = vi.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
+    const [lineItem] = cart.lineItems;
+    vi.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cart);
     vi.spyOn(DefaultCartService.prototype, 'getPaymentAmount').mockResolvedValue(mockGetPaymentAmount);
     vi.spyOn(DefaultPaymentService.prototype, 'createPayment').mockResolvedValue(mockGetPaymentResult);
     vi.spyOn(DefaultCartService.prototype, 'addPayment').mockResolvedValue({
       ...cart,
-      lineItems: [],
-      customLineItems: [],
+      lineItems: [{ ...lineItem, variant: { ...lineItem.variant, sku: 'sku-after-add-payment' } }],
     });
     vi.spyOn(FastifyContext, 'getProcessorUrlFromContext').mockReturnValue('http://127.0.0.1');
     vi.spyOn(FastifyContext, 'getMerchantReturnUrlFromContext').mockReturnValue('http://127.0.0.1/checkout/result');
     vi.spyOn(DefaultPaymentService.prototype, 'updatePayment').mockResolvedValue(mockGetPaymentResult);
     const paymentsSpy = vi.spyOn(PaymentsApi.prototype, 'payments').mockResolvedValue(mockAdyenCreatePaymentResponse);
 
-    return { getCartSpy, paymentsSpy };
+    return { paymentsSpy };
   };
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  test('createPayment should expand the cart discounts and send the risk data of the fetched cart', async () => {
+  test('createPayment should send the risk data of the cart returned when adding the payment', async () => {
     vi.spyOn(Config, 'getConfig').mockReturnValue({ ...Config.config, adyenRiskDataEnabled: true });
-    const { getCartSpy, paymentsSpy } = mockCreatePaymentFlow();
+    const { paymentsSpy } = mockCreatePaymentFlow();
 
     await new AdyenPaymentService(opts).createPayment(createPaymentOpts);
 
-    expect(getCartSpy).toHaveBeenCalledWith(expect.objectContaining({ expand: RISK_DATA_CART_EXPANSIONS }));
     expect(paymentsSpy.mock.calls[0][0].additionalData).toMatchObject({
-      'riskdata.basket.item1.sku': 'variant-sku-1',
+      'riskdata.basket.item1.sku': 'sku-after-add-payment',
       'riskdata.basket.item2.itemID': 'customLineItem-id-1',
     });
   });
 
-  test('createPayment should neither expand the cart nor send risk data when the flag is disabled', async () => {
+  test('createPayment should not send risk data when the flag is disabled', async () => {
     vi.spyOn(Config, 'getConfig').mockReturnValue({ ...Config.config, adyenRiskDataEnabled: false });
-    const { getCartSpy, paymentsSpy } = mockCreatePaymentFlow();
+    const { paymentsSpy } = mockCreatePaymentFlow();
 
     await new AdyenPaymentService(opts).createPayment(createPaymentOpts);
 
-    expect(getCartSpy).toHaveBeenCalledWith(expect.not.objectContaining({ expand: expect.anything() }));
     expect(paymentsSpy.mock.calls[0][0]).not.toHaveProperty('additionalData');
   });
 });

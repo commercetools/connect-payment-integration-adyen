@@ -17,7 +17,6 @@ import { getFutureOrderNumberFromContext } from '../../libs/fastify/context/cont
 import { CURRENCIES_FROM_ADYEN_TO_ISO_MAPPING, CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING } from '../../constants/currencies';
 import { CreateCheckoutSessionResponse } from '@adyen/api-library/lib/src/typings/checkout/createCheckoutSessionResponse';
 import { isTokenizationEnabled } from '../../config/stored-payment-methods.config';
-import { mapCoCoCartToAdyenRiskData, withRiskData } from './risk-data.converter';
 
 export class CreateSessionConverter {
   private ctCartService: CommercetoolsCartService;
@@ -41,7 +40,6 @@ export class CreateSessionConverter {
       cart: opts.cart,
       isRecurringCart: isCurrentCartRecurringOrder,
     });
-    const riskData = mapCoCoCartToAdyenRiskData(opts.cart);
 
     return {
       ...opts.data,
@@ -80,7 +78,6 @@ export class CreateSessionConverter {
             : CreateCheckoutSessionRequest.RecurringProcessingModelEnum.CardOnFile,
           storePaymentMethodMode: CreateCheckoutSessionRequest.StorePaymentMethodModeEnum.AskForConsent,
         }),
-      ...withRiskData(opts.data.additionalData, riskData),
     };
   }
 
