@@ -137,6 +137,7 @@ export abstract class AbstractPaymentService {
           payment: ctPayment,
           merchantReference: request.merchantReference,
           transactionId: request.transactionId,
+          refundReason: request.refundReason,
         });
       }
       case 'reversePayment': {

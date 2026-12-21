@@ -1325,6 +1325,60 @@ describe('notification.converter', () => {
       expect(result[0].paymentMethodInfoCustomField?.fields?.brand).toEqual('Mastercard');
     });
 
+    test.each([
+      { paymentMethod: 'visa_googlepay', expectedBrand: 'Visa' },
+      { paymentMethod: 'mc_applepay', expectedBrand: 'Mastercard' },
+    ])(
+      'stores the card details for a wallet payment reported with the $paymentMethod brand variant',
+      async ({ paymentMethod, expectedBrand }) => {
+        // Arrange
+        setupMockConfig({ adyenStorePaymentMethodDetailsEnabled: true });
+
+        const notification: NotificationRequestDTO = {
+          live: 'false',
+          notificationItems: [
+            {
+              NotificationRequestItem: {
+                additionalData: {
+                  expiryDate: '03/2030',
+                  cardSummary: '0008',
+                  paymentMethod,
+                },
+                amount: {
+                  currency: 'AUD',
+                  value: 123298,
+                },
+                eventCode: NotificationRequestItem.EventCodeEnum.Authorisation,
+                eventDate: '2026-12-21T09:21:52+01:00',
+                merchantAccountCode: 'MyMerchantAccount',
+                merchantReference: 'some-merchant-reference',
+                paymentMethod,
+                pspReference: 'some-psp-reference',
+                success: NotificationRequestItem.SuccessEnum.True,
+              },
+            },
+          ],
+        };
+
+        // Act
+        const result = await converter.convert({ data: notification });
+
+        // Assert
+        expect(result[0].paymentMethodInfoCustomField).toEqual({
+          fields: {
+            brand: expectedBrand,
+            expiryMonth: 3,
+            expiryYear: 2030,
+            lastFour: '0008',
+          },
+          type: {
+            key: 'commercetools-checkout-card-details',
+            typeId: 'type',
+          },
+        });
+      },
+    );
+
     test('convert a successful gift card payment notification which includes paymentMethodInfo custom fields', async () => {
       // Arrange
       setupMockConfig({ adyenStorePaymentMethodDetailsEnabled: true });

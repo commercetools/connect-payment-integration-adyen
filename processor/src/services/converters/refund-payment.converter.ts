@@ -7,6 +7,7 @@ import { CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING } from '../../constants/currencies
 export class RefundPaymentConverter {
   public convertRequest(opts: RefundPaymentRequest): PaymentRefundRequest {
     const capturePspReference = this.getCapturePspReference(opts.payment, opts.transactionId);
+    const merchantRefundReason = this.toMerchantRefundReason(opts.refundReason);
     return {
       merchantAccount: config.adyenMerchantAccount,
       reference: opts.merchantReference || opts.payment.id,
@@ -19,7 +20,32 @@ export class RefundPaymentConverter {
         }),
       },
       ...(capturePspReference && { capturePspReference }),
+      ...(merchantRefundReason && { merchantRefundReason }),
     };
+  }
+
+  /**
+   * Maps the free-text refund reason received from Checkout to one of the values Adyen accepts.
+   * The match ignores case, surrounding whitespace, and the separator used between words
+   * (space, underscore or hyphen). Any other value is sent as OTHER.
+   *
+   * @param refundReason - The refund reason received in the refund action, if any.
+   * @returns The Adyen merchant refund reason, or undefined when no reason was received.
+   */
+  private toMerchantRefundReason(refundReason?: string): PaymentRefundRequest.MerchantRefundReasonEnum | undefined {
+    if (!refundReason) {
+      return undefined;
+    }
+
+    const normalizedReason = refundReason
+      .trim()
+      .replace(/[\s_-]+/g, ' ')
+      .toUpperCase();
+
+    return (
+      Object.values(PaymentRefundRequest.MerchantRefundReasonEnum).find((reason) => reason === normalizedReason) ??
+      PaymentRefundRequest.MerchantRefundReasonEnum.Other
+    );
   }
 
   private getTransaction(payment: Payment, transactionId: string): Transaction {
