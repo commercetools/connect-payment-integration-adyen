@@ -118,6 +118,12 @@ export class AdyenPaymentEnabler implements PaymentEnabler {
       );
     }
 
+    if (!paymentMethodConfig) {
+      throw new Error(
+        `Express checkout type not available: ${type}. Adyen did not return it for this merchant account and country.`
+      );
+    }
+
     return new SUPPORTED_EXPRESS_METHODS[type]({ ...baseOptions, paymentMethodConfig });
   }
 
