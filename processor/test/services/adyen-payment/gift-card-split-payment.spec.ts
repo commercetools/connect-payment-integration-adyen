@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, vi, test } from 'vitest';
+import { beforeEach, describe, expect, vi, test } from 'vitest';
 import { DefaultCartService } from '@commercetools/connect-payments-sdk/dist/commercetools/services/ct-cart.service';
 import { DefaultPaymentService } from '@commercetools/connect-payments-sdk/dist/commercetools/services/ct-payment.service';
 import { mockGetCartResultShippingModeSimple } from '../../utils/mock-cart-data';
@@ -15,7 +15,6 @@ import * as FastifyContext from '../../../src/libs/fastify/context/context';
 import { BalanceCheckResponse } from '@adyen/api-library/lib/src/typings/checkout/models';
 import { AdyenPaymentService } from '../../../src/services/adyen-payment.service';
 import { createPaymentServiceOptions, setupMockAgent } from './test-setup';
-import * as Config from '../../../src/config/config';
 
 describe('adyen-payment.service - gift card split payment', () => {
   setupMockAgent();
@@ -240,105 +239,6 @@ describe('adyen-payment.service - gift card split payment', () => {
         expect.objectContaining({
           amountPlanned: expect.objectContaining({ centAmount: 150000 }),
         }),
-      );
-    });
-  });
-
-  describe('createPayment - partial payments enabled, after the shopper cancels a gift card order', () => {
-    const cartTotal = { type: 'centPrecision' as const, centAmount: 10000, currencyCode: 'USD', fractionDigits: 2 };
-
-    const giftCardPaymentOfOrder = (orderPspReference: string): Payment => ({
-      ...mockGetPaymentResult,
-      id: `gift-card-payment-${orderPspReference}`,
-      amountPlanned: { ...cartTotal, centAmount: 6000 },
-      transactions: [
-        {
-          id: 'tx-1',
-          type: 'Authorization',
-          state: 'Success',
-          amount: { ...cartTotal, centAmount: 6000 },
-          timestamp: '2024-01-01T00:00:00Z',
-        },
-      ],
-      custom: {
-        type: { typeId: 'type', id: 'adyen-payment-details' },
-        fields: { adyenOrderData: 'order-data', adyenOrderPspReference: orderPspReference },
-      },
-    });
-
-    const cartWithGiftCardOfOrder = (orderPspReference: string): Cart => {
-      const payment = giftCardPaymentOfOrder(orderPspReference);
-      return {
-        ...mockGetCartResultShippingModeSimple(),
-        totalPrice: cartTotal,
-        paymentInfo: { payments: [{ typeId: 'payment', id: payment.id, obj: payment }] },
-      };
-    };
-
-    const cardPayment = (order?: { orderData: string; pspReference: string }): { data: CreatePaymentRequestDTO } => ({
-      data: { paymentMethod: { type: 'scheme' } as Record<string, string>, ...(order && { order }) },
-    });
-
-    beforeEach(() => {
-      const realConfig = Config.getConfig();
-      vi.spyOn(Config, 'getConfig').mockReturnValue({ ...realConfig, adyenPartialPaymentsEnabled: true });
-      vi.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValue(cartWithGiftCardOfOrder('ORDER-PSP-1'));
-      vi.spyOn(DefaultPaymentService.prototype, 'createPayment').mockResolvedValue(mockGetPaymentResult);
-      vi.spyOn(DefaultCartService.prototype, 'addPayment').mockResolvedValue(mockGetCartResultShippingModeSimple());
-      vi.spyOn(FastifyContext, 'getProcessorUrlFromContext').mockReturnValue('http://127.0.0.1');
-      vi.spyOn(FastifyContext, 'getMerchantReturnUrlFromContext').mockReturnValue('http://127.0.0.1/checkout/result');
-      vi.spyOn(PaymentsApi.prototype, 'payments').mockResolvedValue(mockAdyenCreatePaymentResponse);
-      vi.spyOn(DefaultPaymentService.prototype, 'updatePayment').mockResolvedValue(mockGetPaymentResult);
-    });
-
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    test('a payment in the same order only pays what the gift card of that order left', async () => {
-      await new AdyenPaymentService(opts).createPayment(
-        cardPayment({ orderData: 'order-data', pspReference: 'ORDER-PSP-1' }),
-      );
-
-      expect(DefaultPaymentService.prototype.createPayment).toHaveBeenCalledWith(
-        expect.objectContaining({ amountPlanned: expect.objectContaining({ centAmount: 4000 }) }),
-      );
-    });
-
-    test('a payment in a new order ignores the gift card of the cancelled order', async () => {
-      await new AdyenPaymentService(opts).createPayment(
-        cardPayment({ orderData: 'order-data-2', pspReference: 'ORDER-PSP-2' }),
-      );
-
-      expect(DefaultPaymentService.prototype.createPayment).toHaveBeenCalledWith(
-        expect.objectContaining({ amountPlanned: expect.objectContaining({ centAmount: 10000 }) }),
-      );
-    });
-
-    test('a payment without an order ignores the gift card of the cancelled order', async () => {
-      await new AdyenPaymentService(opts).createPayment(cardPayment());
-
-      expect(DefaultPaymentService.prototype.createPayment).toHaveBeenCalledWith(
-        expect.objectContaining({ amountPlanned: expect.objectContaining({ centAmount: 10000 }) }),
-      );
-    });
-
-    test('a gift card in a new order is capped by the full amount, not by what the cancelled gift card left', async () => {
-      vi.spyOn(OrdersApi.prototype, 'getBalanceOfGiftCard').mockResolvedValue({
-        balance: { value: 8000, currency: 'USD' },
-        pspReference: 'BALANCE-PSP-1',
-        resultCode: BalanceCheckResponse.ResultCodeEnum.Success,
-      });
-
-      await new AdyenPaymentService(opts).createPayment({
-        data: {
-          paymentMethod: { type: 'giftcard', brand: 'givex' } as Record<string, string>,
-          order: { orderData: 'order-data-2', pspReference: 'ORDER-PSP-2' },
-        },
-      });
-
-      expect(DefaultPaymentService.prototype.createPayment).toHaveBeenCalledWith(
-        expect.objectContaining({ amountPlanned: expect.objectContaining({ centAmount: 8000 }) }),
       );
     });
   });

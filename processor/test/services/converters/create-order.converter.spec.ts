@@ -1,22 +1,26 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { DefaultCartService } from '@commercetools/connect-payments-sdk/dist/commercetools/services/ct-cart.service';
 import { config } from '../../../src/config/config';
 import { CreateOrderConverter } from '../../../src/services/converters/create-order.converter';
 import { mockGetCartResultShippingModeSimple } from '../../utils/mock-cart-data';
 import { mockGetPaymentAmount } from '../../utils/mock-payment-data';
+import { paymentSDK } from '../../../src/payment-sdk';
 
 describe('create-order.converter', () => {
-  const converter = new CreateOrderConverter();
+  const converter = new CreateOrderConverter(paymentSDK.ctCartService);
 
   beforeEach(() => {
     vi.resetAllMocks();
   });
 
-  test('should build a valid Adyen create order request from a cart', () => {
+  test('should build a valid Adyen create order request from a cart', async () => {
     // Arrange
     const cart = mockGetCartResultShippingModeSimple();
 
+    vi.spyOn(DefaultCartService.prototype, 'getPlannedPaymentAmount').mockResolvedValueOnce(mockGetPaymentAmount);
+
     // Act
-    const result = converter.convertRequest({ cart, amountPlanned: mockGetPaymentAmount });
+    const result = await converter.convertRequest({ cart });
 
     // Assert
     expect(result.merchantAccount).toEqual(config.adyenMerchantAccount);
@@ -29,12 +33,14 @@ describe('create-order.converter', () => {
     expect(new Date(result.expiresAt as string).getTime()).toBeGreaterThan(Date.now());
   });
 
-  test('should set expiresAt based on adyenOrderExpiryMinutes config', () => {
+  test('should set expiresAt based on adyenOrderExpiryMinutes config', async () => {
     // Arrange
     const cart = mockGetCartResultShippingModeSimple();
 
+    vi.spyOn(DefaultCartService.prototype, 'getPlannedPaymentAmount').mockResolvedValueOnce(mockGetPaymentAmount);
+
     const before = Date.now();
-    const result = converter.convertRequest({ cart, amountPlanned: mockGetPaymentAmount });
+    const result = await converter.convertRequest({ cart });
     const after = Date.now();
 
     const expiresAtMs = new Date(result.expiresAt as string).getTime();

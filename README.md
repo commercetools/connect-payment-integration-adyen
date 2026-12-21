@@ -417,7 +417,6 @@ If the shopper leaves a split payment halfway, for example after applying a gift
 
 - Only split payments where a gift card was actually charged or held are cancelled.
 - The shopper sees the full amount straight away, without waiting for Adyen to confirm that the gift card was released. The payment records in commercetools are updated once Adyen confirms it (through the `ORDER_CLOSED` notification).
-- The same applies when the shopper removes a gift card in the Drop-in and applies another one: the released gift card no longer counts towards the amount to pay, even before Adyen confirms it.
 - If the cancellation fails, the error is logged and the shopper can still continue to pay.
 
 > **UI limitation:** every visit to the payment step starts from the current cart, so that any change to the cart is reflected and the amount is always correct. The Drop-in therefore cannot resume a split payment that was left halfway, and the shopper needs to apply the gift card again.

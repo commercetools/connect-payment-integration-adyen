@@ -1,27 +1,26 @@
 import { CreateOrderRequest } from '@adyen/api-library/lib/src/typings/checkout/createOrderRequest';
-import { Cart, CurrencyConverters } from '@commercetools/connect-payments-sdk';
-import { PaymentAmount } from '@commercetools/connect-payments-sdk/dist/commercetools/types/payment.type';
+import { Cart, CommercetoolsCartService, CurrencyConverters } from '@commercetools/connect-payments-sdk';
 import { config } from '../../config/config';
 import { CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING } from '../../constants/currencies';
 
 export class CreateOrderConverter {
-  /**
-   * Converts a cart into the Adyen request that creates an order for a gift card split payment.
-   *
-   * @param opts.cart The cart that is being paid
-   * @param opts.amountPlanned The amount that is left to pay, in commercetools units
-   * @returns The Adyen create order request
-   */
-  public convertRequest(opts: { cart: Cart; amountPlanned: PaymentAmount }): CreateOrderRequest {
+  private ctCartService: CommercetoolsCartService;
+
+  constructor(ctCartService: CommercetoolsCartService) {
+    this.ctCartService = ctCartService;
+  }
+
+  public async convertRequest(opts: { cart: Cart }): Promise<CreateOrderRequest> {
+    const amountPlanned = await this.ctCartService.getPlannedPaymentAmount({ cart: opts.cart });
     return {
       merchantAccount: config.adyenMerchantAccount,
       amount: {
         value: CurrencyConverters.convertWithMapping({
           mapping: CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING,
-          amount: opts.amountPlanned.centAmount,
-          currencyCode: opts.amountPlanned.currencyCode,
+          amount: amountPlanned.centAmount,
+          currencyCode: amountPlanned.currencyCode,
         }),
-        currency: opts.amountPlanned.currencyCode,
+        currency: amountPlanned.currencyCode,
       },
       reference: opts.cart.id,
       // Configurable expiry window for split payments (ADYEN_ORDER_EXPIRY_MINUTES, default 60).

@@ -5,7 +5,7 @@ import { getCartIdFromContext } from '../libs/fastify/context/context';
 import { log } from '../libs/logger';
 import { CancelOrderConverter } from './converters/cancel-order.converter';
 import { CreateOrderConverter } from './converters/create-order.converter';
-import { calculateCartRemainingAmount, isPaymentApproved } from './helper.service';
+import { isPaymentApproved } from './helper.service';
 
 export type AdyenOrderServiceOptions = {
   ctCartService: CommercetoolsCartService;
@@ -18,25 +18,13 @@ export class AdyenOrderService {
 
   constructor(opts: AdyenOrderServiceOptions) {
     this.ctCartService = opts.ctCartService;
-    this.createOrderConverter = new CreateOrderConverter();
+    this.createOrderConverter = new CreateOrderConverter(this.ctCartService);
     this.cancelOrderConverter = new CancelOrderConverter();
   }
 
-  /**
-   * Creates an Adyen order for the amount that is left to pay on the cart.
-   *
-   * Gift card payments of previous orders do not count, because those orders are cancelled optimistically
-   * and stay approved in commercetools until the ORDER_CLOSED notification arrives.
-   *
-   * @returns The Adyen order
-   */
   async createOrder(): Promise<CreateOrderResponseDTO> {
-    const ctCart = await this.ctCartService.getCart({
-      id: getCartIdFromContext(),
-      expand: ['paymentInfo.payments[*]'],
-    });
-    const amountPlanned = calculateCartRemainingAmount(ctCart);
-    const request = this.createOrderConverter.convertRequest({ cart: ctCart, amountPlanned });
+    const ctCart = await this.ctCartService.getCart({ id: getCartIdFromContext() });
+    const request = await this.createOrderConverter.convertRequest({ cart: ctCart });
 
     log.info('Creating Adyen order for multi payments', { cartId: ctCart.id });
     try {
