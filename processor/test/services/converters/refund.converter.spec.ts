@@ -52,6 +52,47 @@ describe('refund.converter', () => {
     });
   });
 
+  test.each([
+    ['FRAUD', 'FRAUD'],
+    ['fraud', 'FRAUD'],
+    ['  Return  ', 'RETURN'],
+    ['customer request', 'CUSTOMER REQUEST'],
+    ['Customer_Request', 'CUSTOMER REQUEST'],
+    ['customer-request', 'CUSTOMER REQUEST'],
+    ['Duplicate', 'DUPLICATE'],
+    ['other', 'OTHER'],
+    ['Item arrived damaged', 'OTHER'],
+    ['fraudulent', 'OTHER'],
+  ])('convert refund reason "%s" to merchantRefundReason %s', async (refundReason, expected) => {
+    // Arrange
+    const data = {
+      amount: mockGetPaymentResult.amountPlanned,
+      payment: mockGetPaymentResult,
+      refundReason,
+    };
+
+    // Act
+    const result = converter.convertRequest(data);
+
+    // Assert
+    expect(result.merchantRefundReason).toBe(expected);
+  });
+
+  test.each([undefined, ''])('omit merchantRefundReason when the refund reason is %j', async (refundReason) => {
+    // Arrange
+    const data = {
+      amount: mockGetPaymentResult.amountPlanned,
+      payment: mockGetPaymentResult,
+      refundReason,
+    };
+
+    // Act
+    const result = converter.convertRequest(data);
+
+    // Assert
+    expect(result).not.toHaveProperty('merchantRefundReason');
+  });
+
   test('convert refund for a PayPal payment with transactionId', async () => {
     // Arrange
     const payment = {

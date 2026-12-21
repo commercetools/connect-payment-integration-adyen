@@ -472,6 +472,37 @@ describe('adyen-payment.service - modifyPayment', () => {
     expect(result?.outcome).toStrictEqual('received');
   });
 
+  test('refundPayment sends the refund reason to Adyen as merchantRefundReason', async () => {
+    const modifyPaymentOpts: ModifyPayment = {
+      paymentId: 'dummy-paymentId',
+      data: {
+        actions: [
+          {
+            action: 'refundPayment',
+            amount: {
+              centAmount: 150000,
+              currencyCode: 'USD',
+            },
+            refundReason: 'customer request',
+          },
+        ],
+      },
+    };
+
+    vi.spyOn(DefaultPaymentService.prototype, 'getPayment').mockResolvedValue(mockGetPaymentResult);
+    vi.spyOn(DefaultPaymentService.prototype, 'updatePayment').mockResolvedValue(mockUpdatePaymentResult);
+    const refundSpy = vi
+      .spyOn(ModificationsApi.prototype, 'refundCapturedPayment')
+      .mockResolvedValue(mockAdyenRefundPaymentResponse);
+
+    await paymentService.modifyPayment(modifyPaymentOpts);
+
+    expect(refundSpy).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ merchantRefundReason: 'CUSTOMER REQUEST' }),
+    );
+  });
+
   test('createApplePayPayment', async () => {
     const applePayDetails: ApplePayDetails = {
       applePayToken: '123456789',
