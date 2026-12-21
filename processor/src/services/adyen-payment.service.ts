@@ -12,6 +12,7 @@ import {
   TransactionState,
   CommercetoolsPaymentMethodService,
   CommercetoolsRecurringPaymentJobService,
+  CommercetoolsDiscountService,
   ErrorRequiredField,
   ErrorResourceNotFound,
   PaymentMethod,
@@ -83,6 +84,7 @@ import { PaymentDetailsResponse } from '@adyen/api-library/lib/src/typings/check
 import { CancelPaymentConverter } from './converters/cancel-payment.converter';
 import { RefundPaymentConverter } from './converters/refund-payment.converter';
 import { ReversePaymentConverter } from './converters/reverse-payment.converter';
+import { RiskDataConverter } from './converters/risk-data.converter';
 import { BalanceCheckConverter } from './converters/balance-check.converter';
 import { log } from '../libs/logger';
 import { ApplePayPaymentSessionError, UnsupportedNotificationError } from '../errors/adyen-api.error';
@@ -135,6 +137,7 @@ export type AdyenPaymentServiceOptions = {
   ctOrderService: CommercetoolsOrderService;
   ctPaymentMethodService: CommercetoolsPaymentMethodService;
   ctRecurringPaymentJobService: CommercetoolsRecurringPaymentJobService;
+  ctDiscountService: CommercetoolsDiscountService;
   orderService: AdyenOrderService;
 };
 
@@ -166,7 +169,11 @@ export class AdyenPaymentService extends AbstractPaymentService {
     this.paymentMethodsConverter = new PaymentMethodsConverter(this.ctCartService);
     this.createSessionConverter = new CreateSessionConverter(this.ctCartService);
     this.createAdvancedSessionConverter = new CreateAdvancedSessionConverter(this.ctCartService);
-    this.createPaymentConverter = new CreatePaymentConverter(this.ctPaymentMethodService, this.ctCartService);
+    this.createPaymentConverter = new CreatePaymentConverter(
+      this.ctPaymentMethodService,
+      this.ctCartService,
+      new RiskDataConverter(opts.ctDiscountService),
+    );
     this.confirmPaymentConverter = new ConfirmPaymentConverter();
     this.notificationConverter = new NotificationConverter(this.ctPaymentService);
     this.notificationTokenizationConverter = new NotificationTokenizationConverter();

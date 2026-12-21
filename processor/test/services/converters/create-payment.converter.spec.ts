@@ -10,11 +10,18 @@ import * as Config from '../../../src/config/config';
 import * as StoredPaymentMethodsConfig from '../../../src/config/stored-payment-methods.config';
 import { DefaultPaymentMethodService } from '@commercetools/connect-payments-sdk/dist/commercetools/services/ct-payment-method.service';
 import { RecurringApi } from '@adyen/api-library/lib/src/services/checkout/recurringApi';
+import { RiskDataConverter } from '../../../src/services/converters/risk-data.converter';
 
 vi.spyOn(Helpers, 'buildReturnUrl').mockReturnValue('https://commercetools.com');
 
+const riskDataConverter = new RiskDataConverter(paymentSDK.ctDiscountService);
+
 describe('create-payment.converter', () => {
-  const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+  const converter = new CreatePaymentConverter(
+    paymentSDK.ctPaymentMethodService,
+    paymentSDK.ctCartService,
+    riskDataConverter,
+  );
 
   test('should map over all required fields', async () => {
     const cartRandom = CartRest.random()
@@ -152,7 +159,11 @@ describe('create-payment.converter', () => {
     const interfaceAccount = 'interfaceAccount';
 
     test('it should return undefined if the feature is disabled', async () => {
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
         enabled: false,
@@ -176,7 +187,11 @@ describe('create-payment.converter', () => {
     });
 
     test('it should return undefined if the the given type of payment method is not supported for tokenisation', async () => {
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
         enabled: true,
@@ -200,7 +215,11 @@ describe('create-payment.converter', () => {
     });
 
     test('it should return undefined if the customer does not want to tokenise for the first time NOR pay with an existing token', async () => {
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
         enabled: true,
@@ -229,7 +248,11 @@ describe('create-payment.converter', () => {
 
     test('it should return throw an "ErrorInternalConstraintViolated" if no customerId is set on the cart', async () => {
       const storedPaymentMethodId = 'abcdefgh';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(Config, 'getConfig').mockReturnValue({ adyenRecurringPaymentsEnabled: true } as any);
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
@@ -265,7 +288,11 @@ describe('create-payment.converter', () => {
     test('it should return throw an "ErrorInternalConstraintViolated" if the given tokenId does NOT belong to the customerId set on the cart', async () => {
       const storedPaymentMethodId = 'abcdefgh';
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       // Regardless of whether CartRest.random() happens to produce a recurring cart, both paths
       // must be enabled so the flow reaches the token-ownership check being tested here.
@@ -310,7 +337,11 @@ describe('create-payment.converter', () => {
 
     test('it should return the required stored payment methods data for tokenising for the first time', async () => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
         enabled: true,
@@ -349,7 +380,11 @@ describe('create-payment.converter', () => {
     test('it should return the required stored payment methods data when paying with an tokenId', async () => {
       const storedPaymentMethodId = 'abcdefgh';
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
         enabled: true,
@@ -385,7 +420,11 @@ describe('create-payment.converter', () => {
 
     test('it should return the required stored payment methods data for tokenising for the first time when the cart is considered a recurring-cart', async () => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(Config, 'getConfig').mockReturnValue({ adyenRecurringPaymentsEnabled: true } as any);
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
@@ -422,7 +461,11 @@ describe('create-payment.converter', () => {
 
     test('it should force storePaymentMethod for a fresh payment on a recurring-cart even when the client did not request it', async () => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(Config, 'getConfig').mockReturnValue({ adyenRecurringPaymentsEnabled: true } as any);
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
@@ -457,7 +500,11 @@ describe('create-payment.converter', () => {
 
     test('it should force storePaymentMethod for a fresh Klarna Pay Now payment on a recurring-cart', async () => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(Config, 'getConfig').mockReturnValue({ adyenRecurringPaymentsEnabled: true } as any);
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
@@ -502,7 +549,11 @@ describe('create-payment.converter', () => {
       ['PayPal', 'paypal'],
     ])('it should force storePaymentMethod for a fresh %s payment on a recurring-cart', async (_label, adyenType) => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(Config, 'getConfig').mockReturnValue({ adyenRecurringPaymentsEnabled: true } as any);
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
@@ -537,7 +588,11 @@ describe('create-payment.converter', () => {
 
     test('it should not force storePaymentMethod on a recurring-cart if the type does not support recurringPayments', async () => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(Config, 'getConfig').mockReturnValue({ adyenRecurringPaymentsEnabled: true } as any);
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
@@ -566,7 +621,11 @@ describe('create-payment.converter', () => {
 
     test('it should force storePaymentMethod for a fresh Afterpay payment on a recurring-cart in an allowed country', async () => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(Config, 'getConfig').mockReturnValue({ adyenRecurringPaymentsEnabled: true } as any);
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
@@ -610,7 +669,11 @@ describe('create-payment.converter', () => {
 
     test('it should not force storePaymentMethod for a fresh Afterpay payment on a recurring-cart outside the allowed countries', async () => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(Config, 'getConfig').mockReturnValue({ adyenRecurringPaymentsEnabled: true } as any);
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
@@ -648,7 +711,11 @@ describe('create-payment.converter', () => {
 
     test('it should store a client-requested one-off payment when the cart country is within tokenizationAllowedCountries', async () => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
         enabled: true,
@@ -690,7 +757,11 @@ describe('create-payment.converter', () => {
 
     test('it should not store a client-requested one-off payment when the cart country is outside tokenizationAllowedCountries', async () => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
         enabled: true,
@@ -726,7 +797,11 @@ describe('create-payment.converter', () => {
 
     test('it should not store a client-requested payment method on a regular cart if the type does not support oneOffPayments', async () => {
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
         enabled: true,
@@ -758,7 +833,11 @@ describe('create-payment.converter', () => {
     test('it should return the required stored payment methods data when paying with an tokenId when the cart is considered a recurring-cart', async () => {
       const storedPaymentMethodId = 'abcdefgh';
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(Config, 'getConfig').mockReturnValue({ adyenRecurringPaymentsEnabled: true } as any);
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
@@ -794,7 +873,11 @@ describe('create-payment.converter', () => {
     test('it should throw an "ErrorInternalConstraintViolated" when paying with an existing token on a regular cart while stored payment methods are disabled', async () => {
       const storedPaymentMethodId = 'abcdefgh';
       const customerId = '52a5774d-38c0-40b4-a2c6-512c5af6396e';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       vi.spyOn(Config, 'getConfig').mockReturnValue({ adyenRecurringPaymentsEnabled: true } as any);
       vi.spyOn(StoredPaymentMethodsConfig, 'getStoredPaymentMethodsConfig').mockReturnValue({
@@ -838,7 +921,11 @@ describe('create-payment.converter', () => {
       const futureOrderNumber = 'futureOrderNumber-123';
 
       const adyenTokenId = 'abcdefgh';
-      const converter = new CreatePaymentConverter(paymentSDK.ctPaymentMethodService, paymentSDK.ctCartService);
+      const converter = new CreatePaymentConverter(
+        paymentSDK.ctPaymentMethodService,
+        paymentSDK.ctCartService,
+        riskDataConverter,
+      );
 
       const cartRandom: Cart = {
         ...(CartRest.random()
@@ -956,6 +1043,87 @@ describe('create-payment.converter', () => {
           },
         },
       });
+    });
+  });
+
+  describe('risk data', () => {
+    const riskData = { 'riskdata.basket.item1.sku': 'sku-1' };
+    const buildCart = () =>
+      CartRest.random()
+        .lineItems([])
+        .customLineItems([])
+        .buildRest<TCartRest>({ omitFields: ['billingAddress', 'shippingAddress'] }) as Cart;
+
+    test('convertRequest should build the risk data from the cart and keep the client additional data', async () => {
+      const cart = buildCart();
+      const riskDataSpy = vi.spyOn(riskDataConverter, 'convert').mockResolvedValue(riskData);
+
+      const result = await converter.convertRequest({
+        data: {
+          paymentMethod: { type: 'ideal' },
+          additionalData: { 'client.key': 'value' },
+        } as CreatePaymentRequestDTO,
+        cart,
+        payment: PaymentRest.random().buildRest<TPaymentRest>({}) as Payment,
+      });
+
+      expect(riskDataSpy).toHaveBeenCalledWith(cart);
+      expect(result.additionalData).toEqual({ 'client.key': 'value', ...riskData });
+    });
+
+    test('convertRequest should not set additional data when there is no risk data', async () => {
+      vi.spyOn(riskDataConverter, 'convert').mockResolvedValue({});
+
+      const result = await converter.convertRequest({
+        data: { paymentMethod: { type: 'ideal' } } as CreatePaymentRequestDTO,
+        cart: buildCart(),
+        payment: PaymentRest.random().buildRest<TPaymentRest>({}) as Payment,
+      });
+
+      expect(result).not.toHaveProperty('additionalData');
+    });
+
+    test('convertExpressRequest should build the risk data from the cart', async () => {
+      const cart = buildCart();
+      const riskDataSpy = vi.spyOn(riskDataConverter, 'convert').mockResolvedValue(riskData);
+
+      const result = await converter.convertExpressRequest({
+        data: {} as CreatePaymentRequestDTO,
+        cart,
+        payment: {
+          id: 'express-payment-id',
+          amountPlanned: { centAmount: 1000, currencyCode: 'EUR', fractionDigits: 2 },
+        },
+      });
+
+      expect(riskDataSpy).toHaveBeenCalledWith(cart);
+      expect(result.additionalData).toEqual(riskData);
+    });
+
+    test('convertPaymentRequestForRecurringTokenPayments should add the risk data', async () => {
+      const cart = buildCart();
+      vi.spyOn(riskDataConverter, 'convert').mockResolvedValue(riskData);
+      vi.spyOn(RecurringApi.prototype, 'getTokensForStoredPaymentDetails').mockResolvedValueOnce({
+        merchantAccount: 'merchant-account',
+        shopperReference: 'customer-id',
+        storedPaymentMethods: [],
+      });
+
+      const result = await converter.convertPaymentRequestForRecurringTokenPayments({
+        cart,
+        payment: PaymentRest.random().buildRest<TPaymentRest>({}) as Payment,
+        paymentMethod: {
+          id: 'payment-method-id',
+          createdAt: '',
+          lastModifiedAt: '',
+          paymentMethodStatus: 'Active',
+          version: 1,
+          default: false,
+          token: { value: 'token' },
+        },
+      });
+
+      expect(result.additionalData).toEqual(riskData);
     });
   });
 });
