@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, vi, test } from 'vitest';
 import { Cart, Payment } from '@commercetools/connect-payments-sdk';
 import { DefaultCartService } from '@commercetools/connect-payments-sdk/dist/commercetools/services/ct-cart.service';
+import { DefaultPaymentService } from '@commercetools/connect-payments-sdk/dist/commercetools/services/ct-payment.service';
 import { paymentSDK } from '../../src/payment-sdk';
 import { AdyenOrderService } from '../../src/services/adyen-order.service';
 import { mockGetCartResultShippingModeSimple } from '../utils/mock-cart-data';
@@ -14,6 +15,7 @@ import { CancelOrderRequestDTO } from '../../src/dtos/adyen-payment.dto';
 describe('adyen-order.service', () => {
   const orderService = new AdyenOrderService({
     ctCartService: paymentSDK.ctCartService,
+    ctPaymentService: paymentSDK.ctPaymentService,
   });
 
   beforeEach(() => {
@@ -117,8 +119,111 @@ describe('adyen-order.service', () => {
     });
   });
 
+  describe('cancelCartOrder', () => {
+    const dto: CancelOrderRequestDTO = { orderData: 'order-data-1', pspReference: 'ORDER-PSP-1' };
+    const mockCancelResponse = { pspReference: 'CANCEL-PSP', resultCode: CancelOrderResponse.ResultCodeEnum.Received };
+
+    const giftCardPayment = (opts: { id: string; pspReference: string; approved?: boolean }): Payment => ({
+      ...mockGetPaymentResult,
+      id: opts.id,
+      paymentMethodInfo: { ...mockGetPaymentResult.paymentMethodInfo, method: 'giftcard' },
+      amountPlanned: { type: 'centPrecision', centAmount: 5000, currencyCode: 'USD', fractionDigits: 2 },
+      transactions:
+        opts.approved === false
+          ? []
+          : [
+              {
+                id: `tx-${opts.id}`,
+                type: 'Authorization',
+                state: 'Success',
+                amount: { type: 'centPrecision', centAmount: 5000, currencyCode: 'USD', fractionDigits: 2 },
+                timestamp: '2024-01-01T00:00:00Z',
+              },
+            ],
+      custom: {
+        type: { typeId: 'type', id: 'custom-type-id' },
+        fields: { adyenOrderData: 'order-data', adyenOrderPspReference: opts.pspReference },
+      },
+    });
+
+    const cartWithPayments = (payments: Payment[]): Cart => ({
+      ...mockGetCartResultShippingModeSimple(),
+      paymentInfo: { payments: payments.map((p) => ({ typeId: 'payment' as const, id: p.id, obj: p })) },
+    });
+
+    test('should cancel the order and add a pending refund to the gift card payments of that order', async () => {
+      // Arrange
+      const orderPayment = giftCardPayment({ id: 'payment-1', pspReference: 'ORDER-PSP-1' });
+      const otherOrderPayment = giftCardPayment({ id: 'payment-2', pspReference: 'ORDER-PSP-2' });
+      const notApprovedPayment = giftCardPayment({ id: 'payment-3', pspReference: 'ORDER-PSP-1', approved: false });
+      const cart = cartWithPayments([orderPayment, otherOrderPayment, notApprovedPayment]);
+
+      vi.spyOn(FastifyContext, 'getCartIdFromContext').mockReturnValue(cart.id);
+      vi.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValueOnce(cart);
+      vi.spyOn(OrdersApi.prototype, 'cancelOrder').mockResolvedValueOnce(mockCancelResponse);
+      const updatePaymentSpy = vi
+        .spyOn(DefaultPaymentService.prototype, 'updatePayment')
+        .mockResolvedValue(mockGetPaymentResult);
+
+      // Act
+      const result = await orderService.cancelCartOrder({ data: dto });
+
+      // Assert
+      expect(result).toEqual(mockCancelResponse);
+      expect(DefaultCartService.prototype.getCart).toHaveBeenCalledWith({
+        id: cart.id,
+        expand: ['paymentInfo.payments[*]'],
+      });
+      expect(updatePaymentSpy).toHaveBeenCalledTimes(1);
+      expect(updatePaymentSpy).toHaveBeenCalledWith({
+        id: 'payment-1',
+        transaction: {
+          type: 'Refund',
+          amount: orderPayment.amountPlanned,
+          interactionId: 'ORDER-PSP-1',
+          interfaceId: 'ORDER-PSP-1',
+          state: 'Pending',
+        },
+      });
+    });
+
+    test('should not touch the payments when Adyen rejects the cancellation', async () => {
+      // Arrange
+      const cart = cartWithPayments([giftCardPayment({ id: 'payment-1', pspReference: 'ORDER-PSP-1' })]);
+
+      vi.spyOn(FastifyContext, 'getCartIdFromContext').mockReturnValue(cart.id);
+      vi.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValueOnce(cart);
+      vi.spyOn(OrdersApi.prototype, 'cancelOrder').mockRejectedValueOnce(new Error('Adyen API failure'));
+      const updatePaymentSpy = vi.spyOn(DefaultPaymentService.prototype, 'updatePayment');
+
+      // Act & Assert
+      await expect(orderService.cancelCartOrder({ data: dto })).rejects.toThrow();
+      expect(updatePaymentSpy).not.toHaveBeenCalled();
+    });
+
+    test('should still return the cancellation when the payment update fails', async () => {
+      // Arrange
+      const cart = cartWithPayments([giftCardPayment({ id: 'payment-1', pspReference: 'ORDER-PSP-1' })]);
+
+      vi.spyOn(FastifyContext, 'getCartIdFromContext').mockReturnValue(cart.id);
+      vi.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValueOnce(cart);
+      vi.spyOn(OrdersApi.prototype, 'cancelOrder').mockResolvedValueOnce(mockCancelResponse);
+      vi.spyOn(DefaultPaymentService.prototype, 'updatePayment').mockRejectedValueOnce(new Error('CT failure'));
+
+      // Act
+      const result = await orderService.cancelCartOrder({ data: dto });
+
+      // Assert
+      expect(result).toEqual(mockCancelResponse);
+    });
+  });
+
   describe('cancelCartActiveOrders', () => {
     const mockCancelResponse = { pspReference: 'CANCEL-PSP', resultCode: CancelOrderResponse.ResultCodeEnum.Received };
+
+    beforeEach(() => {
+      vi.spyOn(DefaultPaymentService.prototype, 'updatePayment').mockResolvedValue(mockGetPaymentResult);
+    });
 
     const approvedPaymentWithOrder = (id: string, pspReference: string, orderData: string): Payment => ({
       ...mockGetPaymentResult,
@@ -198,6 +303,22 @@ describe('adyen-order.service', () => {
 
       expect(cancelSpy).toHaveBeenCalledTimes(1);
       expect(cancelSpy).toHaveBeenCalledWith({ data: { orderData: 'order-data-1', pspReference: 'ORDER-PSP-1' } });
+    });
+
+    test('should add a pending reversal to the payments of each cancelled order', async () => {
+      const payment = approvedPaymentWithOrder('payment-1', 'ORDER-PSP-1', 'order-data-1');
+      vi.spyOn(orderService, 'cancelOrder').mockResolvedValue(mockCancelResponse);
+
+      await orderService.cancelCartActiveOrders(cartWithPayments([payment]));
+
+      expect(DefaultPaymentService.prototype.updatePayment).toHaveBeenCalledWith({
+        id: 'payment-1',
+        transaction: expect.objectContaining({
+          interactionId: 'ORDER-PSP-1',
+          interfaceId: 'ORDER-PSP-1',
+          state: 'Pending',
+        }),
+      });
     });
 
     test('should deduplicate payments that share the same adyenOrderPspReference', async () => {

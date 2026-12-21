@@ -1639,6 +1639,70 @@ describe('notification.converter', () => {
       ]);
     });
 
+    test('returns Refund when success=false and the gift card charge has not reached commercetools yet', async () => {
+      // Arrange
+      const mockGiftCardPaymentWithAuthOnly = {
+        ...mockUpdatePaymentResult,
+        interfaceId: 'GIFT_CARD_PSP',
+        paymentMethodInfo: { ...mockUpdatePaymentResult.paymentMethodInfo, method: 'giftcard' },
+        transactions: [
+          {
+            type: 'Authorization',
+            state: 'Success',
+            id: 'tx-1',
+            amount: { centAmount: 5000, currencyCode: 'EUR' },
+          },
+        ],
+      };
+
+      vi.spyOn(DefaultPaymentService.prototype, 'findPaymentsByInterfaceId').mockResolvedValue([
+        mockGiftCardPaymentWithAuthOnly,
+      ] as any);
+
+      const merchantReference = 'some-merchant-reference';
+      const notification: NotificationRequestDTO = {
+        live: 'false',
+        notificationItems: [
+          {
+            NotificationRequestItem: {
+              additionalData: {
+                'order-1-pspReference': 'GIFT_CARD_PSP',
+                'order-1-paymentAmount': 'EUR 50.00',
+                'order-1-paymentMethod': 'givex',
+                'order-1-success': NotificationRequestItem.SuccessEnum.True,
+              },
+              amount: { currency: 'EUR', value: 5000 },
+              eventCode: NotificationRequestItem.EventCodeEnum.OrderClosed,
+              eventDate: '2024-06-17T11:37:05+02:00',
+              merchantAccountCode: 'MyMerchantAccount',
+              merchantReference,
+              pspReference: 'ORDER_PSP',
+              success: NotificationRequestItem.SuccessEnum.False,
+            },
+          },
+        ],
+      };
+
+      // Act
+      const result = await converter.convert({ data: notification });
+
+      // Assert
+      expect(result).toEqual([
+        {
+          merchantReference,
+          pspReference: 'GIFT_CARD_PSP',
+          transactions: [
+            {
+              type: 'Refund',
+              state: 'Success',
+              amount: { centAmount: 5000, currencyCode: 'EUR' },
+              interactionId: 'ORDER_PSP',
+            },
+          ],
+        },
+      ]);
+    });
+
     test('returns CancelAuthorization when success=false and CT payment has only Authorization (no Charge)', async () => {
       // Arrange
       const mockPaymentWithAuthOnly = {

@@ -25,7 +25,10 @@ export function createPaymentServiceOptions(): AdyenPaymentServiceOptions {
     ctOrderService: paymentSDK.ctOrderService,
     ctPaymentMethodService: paymentSDK.ctPaymentMethodService,
     ctRecurringPaymentJobService: paymentSDK.ctRecurringPaymentJobService,
-    orderService: new AdyenOrderService({ ctCartService: paymentSDK.ctCartService }),
+    orderService: new AdyenOrderService({
+      ctCartService: paymentSDK.ctCartService,
+      ctPaymentService: paymentSDK.ctPaymentService,
+    }),
   };
 }
 

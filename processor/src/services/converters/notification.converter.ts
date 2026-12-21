@@ -21,6 +21,7 @@ import {
   extractCardBrand,
 } from './helper.converter';
 import { getConfig } from '../../config/config';
+import { getReversalTransactionType } from '../helper.service';
 import { log } from '../../libs/logger';
 
 export class NotificationConverter {
@@ -214,8 +215,7 @@ export class NotificationConverter {
       const ctPayment = payments[0];
 
       if (ctPayment && this.wasPartialPaymentApproved(successFlag, ctPayment)) {
-        const hasSuccessfulCharge = ctPayment.transactions.some((tx) => tx.type === 'Charge' && tx.state === 'Success');
-        const transactionType = hasSuccessfulCharge ? 'Refund' : 'CancelAuthorization';
+        const transactionType = getReversalTransactionType(ctPayment);
         const originalTx = ctPayment.transactions.find(
           (tx) => (tx.type === 'Charge' || tx.type === 'Authorization') && tx.state === 'Success',
         );

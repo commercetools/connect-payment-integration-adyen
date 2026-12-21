@@ -8,6 +8,7 @@ import { AdyenPaymentService } from '../services/adyen-payment.service';
 
 const orderService = new AdyenOrderService({
   ctCartService: paymentSDK.ctCartService,
+  ctPaymentService: paymentSDK.ctPaymentService,
 });
 
 const donationService = new AdyenDonationService({
