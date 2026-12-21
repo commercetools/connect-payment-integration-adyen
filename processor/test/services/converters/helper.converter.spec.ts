@@ -602,6 +602,7 @@ describe('helper.converter', () => {
   test('extractCollapsedTypeFromBrand recognizes brands that collapse into a generic "scheme" token', () => {
     expect(extractCollapsedTypeFromBrand('bcmc')).toEqual('bcmc');
     expect(extractCollapsedTypeFromBrand('amex_googlepay')).toEqual('googlepay');
+    expect(extractCollapsedTypeFromBrand('visa_applepay')).toEqual('applepay');
     expect(extractCollapsedTypeFromBrand('visa')).toBeUndefined();
     expect(extractCollapsedTypeFromBrand(undefined)).toBeUndefined();
   });
@@ -615,6 +616,7 @@ describe('helper.converter', () => {
   test('extractCardBrand reveals the underlying card brand only when the collapsed type carries one', () => {
     // Google Pay collapses "amex_googlepay" — the real card brand ("amex") is worth revealing.
     expect(extractCardBrand('amex_googlepay')).toEqual('amex');
+    expect(extractCardBrand('visa_applepay')).toEqual('visa');
     // Bancontact's brand IS its own identity — there's no separate card brand to reveal.
     expect(extractCardBrand('bcmc')).toEqual('bcmc');
     expect(extractCardBrand('visa')).toEqual('visa');

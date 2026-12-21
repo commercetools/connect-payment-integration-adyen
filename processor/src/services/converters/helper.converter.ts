@@ -446,9 +446,12 @@ type CollapsedTypeBrandPattern = {
 };
 
 // Adyen tokenizes some payment methods as a generic "scheme" token, encoding the original payment
-// method type in the brand string instead of a distinct `type`.
+// method type in the brand string instead of a distinct `type`. Depending on the merchant account,
+// Adyen also reports wallet payments in notifications with these brand variants (e.g.
+// "visa_googlepay") instead of the plain card brand.
 const COLLAPSED_TYPE_BRAND_PATTERNS: Record<string, CollapsedTypeBrandPattern> = {
   googlepay: { suffix: '_googlepay', revealsUnderlyingCardBrand: true },
+  applepay: { suffix: '_applepay', revealsUnderlyingCardBrand: true },
   bcmc: { suffix: 'bcmc', revealsUnderlyingCardBrand: false },
 };
 

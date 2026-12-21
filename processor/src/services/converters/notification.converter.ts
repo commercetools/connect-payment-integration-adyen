@@ -15,7 +15,11 @@ import { UnsupportedNotificationError } from '../../errors/adyen-api.error';
 import { getPaymentMethodConfig, GIFT_CARD_BRANDS } from '../../config/payment-method.config';
 import { NotificationUpdatePayment } from '../types/service.type';
 import { CURRENCIES_FROM_ADYEN_TO_ISO_MAPPING } from '../../constants/currencies';
-import { convertAdyenCardBrandToCTFormat, convertAdyenGiftCardBrandToCTFormat } from './helper.converter';
+import {
+  convertAdyenCardBrandToCTFormat,
+  convertAdyenGiftCardBrandToCTFormat,
+  extractCardBrand,
+} from './helper.converter';
 import { getConfig } from '../../config/config';
 import { log } from '../../libs/logger';
 
@@ -304,7 +308,7 @@ export class NotificationConverter {
       return undefined;
     }
 
-    const isSchemePayment = this.isSchemeCardBrand(item.paymentMethod);
+    const isSchemePayment = this.isSchemeCardBrand(extractCardBrand(item.paymentMethod));
 
     if (isSchemePayment) {
       return this.convertSchemePaymentToCustomField(item);
@@ -326,13 +330,18 @@ export class NotificationConverter {
 
   /**
    * Function to evaluate if the given text is one of the Adyen supported creditcard/scheme brands.
+   * Wallet brand variants (e.g. "visa_googlepay") must be reduced to their card brand with `extractCardBrand` first.
    *
    * @see https://docs.adyen.com/payment-methods/cards/custom-card-integration#supported-card-types
    *
    * @param text the text to validate against
    * @returns true if the given text is one of the Adyen supported creditcard/scheme brands
    */
-  private isSchemeCardBrand(text: string): boolean {
+  private isSchemeCardBrand(text?: string): boolean {
+    if (!text) {
+      return false;
+    }
+
     const schemeBrands = [
       'amex',
       'argencard',
@@ -385,7 +394,9 @@ export class NotificationConverter {
     // corresponding "Additional data" setting is enabled in Adyen, whereas the top-level `paymentMethod` always
     // carries the brand (`visa`, `amex`, ...) rather than the payment method type `scheme` -- `isSchemeCardBrand`
     // has already asserted that. Falling back to it keeps the brand accurate without relying on that setting.
-    const brand = item.additionalData?.paymentMethod ?? item.paymentMethod;
+    // Wallet payments can be reported with a brand variant (e.g. `visa_googlepay`) in both places, so the wallet
+    // suffix is stripped to recover the card brand.
+    const brand = extractCardBrand(item.additionalData?.paymentMethod ?? item.paymentMethod);
 
     let expiryMonth: string | undefined = undefined;
     let expiryYear: string | undefined = undefined;
