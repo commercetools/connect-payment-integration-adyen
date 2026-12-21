@@ -83,6 +83,7 @@ import { PaymentDetailsResponse } from '@adyen/api-library/lib/src/typings/check
 import { CancelPaymentConverter } from './converters/cancel-payment.converter';
 import { RefundPaymentConverter } from './converters/refund-payment.converter';
 import { ReversePaymentConverter } from './converters/reverse-payment.converter';
+import { getRiskDataCartExpansions, withRiskDataExpansions } from './converters/risk-data.converter';
 import { BalanceCheckConverter } from './converters/balance-check.converter';
 import { log } from '../libs/logger';
 import { ApplePayPaymentSessionError, UnsupportedNotificationError } from '../errors/adyen-api.error';
@@ -363,7 +364,7 @@ export class AdyenPaymentService extends AbstractPaymentService {
   async createSession(opts: { data: CreateSessionRequestDTO }): Promise<CreateSessionResponseDTO> {
     const ctCart = await this.ctCartService.getCart({
       id: getCartIdFromContext(),
-      expand: ['paymentInfo.payments[*]'],
+      expand: ['paymentInfo.payments[*]', ...getRiskDataCartExpansions()],
     });
 
     // When partial payments are enabled, optimistically cancel any active Adyen orders (gift card
@@ -470,7 +471,7 @@ export class AdyenPaymentService extends AbstractPaymentService {
   }
 
   public async createPayment(opts: { data: CreatePaymentRequestDTO }): Promise<CreatePaymentResponseDTO> {
-    const ctCart = await this.ctCartService.getCart({ id: getCartIdFromContext() });
+    const ctCart = await this.ctCartService.getCart({ id: getCartIdFromContext(), ...withRiskDataExpansions() });
     const isSplitPayment = isGiftCardSplitPayment(opts.data);
     const amountPlanned = await this.getAmountToPay({
       isSplitPayment,
@@ -498,6 +499,7 @@ export class AdyenPaymentService extends AbstractPaymentService {
       data: opts.data,
       cart: updatedCart,
       payment: ctPayment,
+      riskDataCart: ctCart,
     });
 
     let res!: PaymentResponse;
@@ -1037,7 +1039,7 @@ export class AdyenPaymentService extends AbstractPaymentService {
       );
     }
 
-    const ctCart = await this.ctCartService.getCart({ id: transactionDraft.cartId });
+    const ctCart = await this.ctCartService.getCart({ id: transactionDraft.cartId, ...withRiskDataExpansions() });
 
     if (!ctCart.customerId) {
       throw new ErrorInternalConstraintViolated(
@@ -2016,6 +2018,7 @@ export class AdyenPaymentService extends AbstractPaymentService {
   private async processPaypalExpress(payload: CreatePaymentRequestDTO): Promise<CreateExpressPaymentResponseDTO> {
     const ctCart = await this.ctCartService.getCart({
       id: getCartIdFromContext(),
+      ...withRiskDataExpansions(),
     });
 
     const amountPlanned = await this.ctCartService.getPaymentAmount({ cart: ctCart });
@@ -2048,10 +2051,11 @@ export class AdyenPaymentService extends AbstractPaymentService {
   }
 
   private async processOtherExpressMethods(payload: CreatePaymentRequestDTO): Promise<CreateExpressPaymentResponseDTO> {
-    let ctCart;
-    ctCart = await this.ctCartService.getCart({
+    const riskDataCart = await this.ctCartService.getCart({
       id: getCartIdFromContext(),
+      ...withRiskDataExpansions(),
     });
+    let ctCart = riskDataCart;
 
     const amountPlanned = await this.ctCartService.getPaymentAmount({ cart: ctCart });
     const ctPayment = await this.ctPaymentService.createPayment({
@@ -2085,6 +2089,7 @@ export class AdyenPaymentService extends AbstractPaymentService {
       data: payload,
       cart: ctCart,
       payment: ctPayment,
+      riskDataCart,
     });
 
     let res!: PaymentResponse;

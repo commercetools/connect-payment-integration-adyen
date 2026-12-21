@@ -10,6 +10,7 @@ import * as Config from '../../../src/config/config';
 import * as StoredPaymentMethodsConfig from '../../../src/config/stored-payment-methods.config';
 import { DefaultPaymentMethodService } from '@commercetools/connect-payments-sdk/dist/commercetools/services/ct-payment-method.service';
 import { RecurringApi } from '@adyen/api-library/lib/src/services/checkout/recurringApi';
+import * as RiskData from '../../../src/services/converters/risk-data.converter';
 
 vi.spyOn(Helpers, 'buildReturnUrl').mockReturnValue('https://commercetools.com');
 
@@ -956,6 +957,87 @@ describe('create-payment.converter', () => {
           },
         },
       });
+    });
+  });
+
+  describe('risk data', () => {
+    const riskData = { 'riskdata.basket.item1.sku': 'sku-1' };
+    const buildCart = () =>
+      CartRest.random()
+        .lineItems([])
+        .customLineItems([])
+        .buildRest<TCartRest>({ omitFields: ['billingAddress', 'shippingAddress'] }) as Cart;
+
+    test('convertRequest should build the risk data from the risk data cart and keep the client additional data', async () => {
+      const cart = buildCart();
+      const riskDataCart = buildCart();
+      const riskDataSpy = vi.spyOn(RiskData, 'mapCoCoCartToAdyenRiskData').mockReturnValue(riskData);
+
+      const result = await converter.convertRequest({
+        data: {
+          paymentMethod: { type: 'ideal' },
+          additionalData: { 'client.key': 'value' },
+        } as CreatePaymentRequestDTO,
+        cart,
+        payment: PaymentRest.random().buildRest<TPaymentRest>({}) as Payment,
+        riskDataCart,
+      });
+
+      expect(riskDataSpy).toHaveBeenCalledWith(riskDataCart);
+      expect(result.additionalData).toEqual({ 'client.key': 'value', ...riskData });
+    });
+
+    test('convertRequest should not set additional data when there is no risk data', async () => {
+      vi.spyOn(RiskData, 'mapCoCoCartToAdyenRiskData').mockReturnValue({});
+
+      const result = await converter.convertRequest({
+        data: { paymentMethod: { type: 'ideal' } } as CreatePaymentRequestDTO,
+        cart: buildCart(),
+        payment: PaymentRest.random().buildRest<TPaymentRest>({}) as Payment,
+      });
+
+      expect(result).not.toHaveProperty('additionalData');
+    });
+
+    test('convertExpressRequest should build the risk data from the risk data cart', async () => {
+      const riskDataCart = buildCart();
+      const riskDataSpy = vi.spyOn(RiskData, 'mapCoCoCartToAdyenRiskData').mockReturnValue(riskData);
+
+      const result = await converter.convertExpressRequest({
+        data: {} as CreatePaymentRequestDTO,
+        cart: buildCart(),
+        payment: { id: 'express-payment-id', amountPlanned: { centAmount: 1000, currencyCode: 'EUR' } },
+        riskDataCart,
+      });
+
+      expect(riskDataSpy).toHaveBeenCalledWith(riskDataCart);
+      expect(result.additionalData).toEqual(riskData);
+    });
+
+    test('convertPaymentRequestForRecurringTokenPayments should add the risk data', async () => {
+      const cart = buildCart();
+      vi.spyOn(RiskData, 'mapCoCoCartToAdyenRiskData').mockReturnValue(riskData);
+      vi.spyOn(RecurringApi.prototype, 'getTokensForStoredPaymentDetails').mockResolvedValueOnce({
+        merchantAccount: 'merchant-account',
+        shopperReference: 'customer-id',
+        storedPaymentMethods: [],
+      });
+
+      const result = await converter.convertPaymentRequestForRecurringTokenPayments({
+        cart,
+        payment: PaymentRest.random().buildRest<TPaymentRest>({}) as Payment,
+        paymentMethod: {
+          id: 'payment-method-id',
+          createdAt: '',
+          lastModifiedAt: '',
+          paymentMethodStatus: 'Active',
+          version: 1,
+          default: false,
+          token: { value: 'token' },
+        },
+      });
+
+      expect(result.additionalData).toEqual(riskData);
     });
   });
 });

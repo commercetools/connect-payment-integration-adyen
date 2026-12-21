@@ -97,6 +97,9 @@ export const config = {
   adyenPartialPaymentsEnabled: process.env.ADYEN_PARTIAL_PAYMENTS_ENABLED === 'true',
   adyenOrderExpiryMinutes: parseInt(process.env.ADYEN_ORDER_EXPIRY_MINUTES || '60', 10),
 
+  // Adyen — risk data
+  adyenRiskDataEnabled: process.env.ADYEN_RISK_DATA_ENABLED === 'true',
+
   // Interface interactions
   saveInterfaceInteractions: process.env.ADYEN_SAVE_INTERFACE_INTERACTIONS === 'true',
 };
