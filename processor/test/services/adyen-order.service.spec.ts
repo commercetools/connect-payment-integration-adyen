@@ -39,8 +39,8 @@ describe('adyen-order.service', () => {
       };
 
       vi.spyOn(FastifyContext, 'getCartIdFromContext').mockReturnValue(cart.id);
+      vi.spyOn(FastifyContext, 'getGiftCardPlannedCentAmountFromContext').mockReturnValue(0);
       vi.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValueOnce(cart);
-      vi.spyOn(DefaultCartService.prototype, 'getPlannedPaymentAmount').mockResolvedValueOnce(mockGetPaymentAmount);
       vi.spyOn(OrdersApi.prototype, 'orders').mockResolvedValueOnce(mockOrderResponse);
 
       // Act
@@ -48,15 +48,61 @@ describe('adyen-order.service', () => {
 
       // Assert
       expect(result).toEqual(mockOrderResponse);
-      expect(DefaultCartService.prototype.getCart).toHaveBeenCalledWith({ id: cart.id });
+      expect(DefaultCartService.prototype.getCart).toHaveBeenCalledWith({
+        id: cart.id,
+        expand: ['paymentInfo.payments[*]'],
+      });
       expect(OrdersApi.prototype.orders).toHaveBeenCalledWith(
         expect.objectContaining({
           reference: cart.id,
-          amount: {
-            currency: mockGetPaymentAmount.currencyCode,
-            value: mockGetPaymentAmount.centAmount,
-          },
+          amount: { currency: 'USD', value: 150000 },
         }),
+      );
+    });
+
+    test('ignores the gift card payments of a cancelled order that are still approved', async () => {
+      const cancelledGiftCardPayment: Payment = {
+        ...mockGetPaymentResult,
+        id: 'gift-card-payment',
+        amountPlanned: { type: 'centPrecision', centAmount: 60000, currencyCode: 'USD', fractionDigits: 2 },
+        transactions: [
+          {
+            id: 'tx-1',
+            type: 'Authorization',
+            state: 'Success',
+            amount: { type: 'centPrecision', centAmount: 60000, currencyCode: 'USD', fractionDigits: 2 },
+            timestamp: '2024-01-01T00:00:00Z',
+          },
+        ],
+        custom: {
+          type: { typeId: 'type', id: 'adyen-payment-details' },
+          fields: { adyenOrderData: 'order-data', adyenOrderPspReference: 'ORDER-PSP-1' },
+        },
+      };
+      const cart: Cart = {
+        ...mockGetCartResultShippingModeSimple(),
+        paymentInfo: {
+          payments: [{ typeId: 'payment', id: cancelledGiftCardPayment.id, obj: cancelledGiftCardPayment }],
+        },
+      };
+
+      vi.spyOn(FastifyContext, 'getCartIdFromContext').mockReturnValue(cart.id);
+      vi.spyOn(FastifyContext, 'getGiftCardPlannedCentAmountFromContext').mockReturnValue(0);
+      vi.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValueOnce(cart);
+      vi.spyOn(OrdersApi.prototype, 'orders').mockResolvedValueOnce({
+        pspReference: 'ORDER-PSP-2',
+        orderData: 'order-data-2',
+        remainingAmount: { currency: 'USD', value: 150000 },
+        amount: { currency: 'USD', value: 150000 },
+        reference: cart.id,
+        expiresAt: '2025-01-01T00:00:00.000Z',
+        resultCode: CreateOrderResponse.ResultCodeEnum.Success,
+      });
+
+      await orderService.createOrder();
+
+      expect(OrdersApi.prototype.orders).toHaveBeenCalledWith(
+        expect.objectContaining({ amount: { currency: 'USD', value: 150000 } }),
       );
     });
 
@@ -65,8 +111,8 @@ describe('adyen-order.service', () => {
       const cart = mockGetCartResultShippingModeSimple();
 
       vi.spyOn(FastifyContext, 'getCartIdFromContext').mockReturnValue(cart.id);
+      vi.spyOn(FastifyContext, 'getGiftCardPlannedCentAmountFromContext').mockReturnValue(0);
       vi.spyOn(DefaultCartService.prototype, 'getCart').mockResolvedValueOnce(cart);
-      vi.spyOn(DefaultCartService.prototype, 'getPlannedPaymentAmount').mockResolvedValueOnce(mockGetPaymentAmount);
       vi.spyOn(OrdersApi.prototype, 'orders').mockRejectedValueOnce(new Error('Adyen API failure'));
 
       // Act & Assert

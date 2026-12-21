@@ -1,9 +1,13 @@
 import {
+  Cart,
   CustomFieldsDraft,
+  ErrorInvalidOperation,
   FieldContainer,
   GenerateInterfaceInteractionCustomFieldsDraft,
   Payment,
 } from '@commercetools/connect-payments-sdk';
+import { PaymentAmount } from '@commercetools/connect-payments-sdk/dist/commercetools/types/payment.type';
+import { getGiftCardPlannedCentAmountFromContext } from '../libs/fastify/context/context';
 import { Money } from '@commercetools/platform-sdk';
 import { getConfig } from '../config/config';
 import {
@@ -149,6 +153,57 @@ export const isPaymentApproved = (payment: Payment): boolean => {
   return payment.transactions.some(
     (tx) => (tx.state === 'Success' || tx.state === 'Pending') && (tx.type === 'Authorization' || tx.type === 'Charge'),
   );
+};
+
+/**
+ * Returns the amount that the approved payments of the cart already cover, in cents.
+ *
+ * Payments made against an Adyen order (gift card split payments) only count when they belong to the given
+ * order. When the shopper cancels an order, or starts a new payment attempt, the order is cancelled
+ * optimistically: its payments stay approved in commercetools until the ORDER_CLOSED notification arrives,
+ * but they no longer cover any part of the cart.
+ *
+ * The cart must be fetched with its payments expanded.
+ *
+ * @param cart The cart, with `paymentInfo.payments[*]` expanded
+ * @param opts.adyenOrderPspReference The PSP reference of the Adyen order being paid, when there is one
+ * @returns The amount already paid, in cents
+ */
+export const calculatePaidCentAmount = (cart: Cart, opts: { adyenOrderPspReference?: string } = {}): number => {
+  return (cart.paymentInfo?.payments ?? [])
+    .map((ref) => ref.obj)
+    .filter((payment): payment is Payment => payment !== undefined && isPaymentApproved(payment))
+    .filter((payment) => {
+      const paymentOrderPspReference = payment.custom?.fields?.['adyenOrderPspReference'] as string | undefined;
+      const hasAdyenOrder = payment.custom?.fields?.['adyenOrderData'] !== undefined;
+      return !hasAdyenOrder || paymentOrderPspReference === opts.adyenOrderPspReference;
+    })
+    .reduce((sum, payment) => sum + payment.amountPlanned.centAmount, 0);
+};
+
+/**
+ * Calculates the amount that is left to pay on the cart to start a new payment attempt or a new Adyen order.
+ *
+ * Gift card payments of previous Adyen orders do not count, because those orders are cancelled
+ * optimistically (see {@link calculatePaidCentAmount}). The gift card amount planned by checkout is deducted.
+ *
+ * @param cart The cart, with `paymentInfo.payments[*]` expanded
+ * @returns The amount that is left to pay
+ * @throws ErrorInvalidOperation when nothing is left to pay
+ */
+export const calculateCartRemainingAmount = (cart: Cart): PaymentAmount => {
+  const basePrice = cart.taxedPrice?.totalGross ?? cart.totalPrice;
+  const centAmount = basePrice.centAmount - calculatePaidCentAmount(cart) - getGiftCardPlannedCentAmountFromContext();
+
+  if (centAmount <= 0) {
+    throw new ErrorInvalidOperation('Cart has no remaining amount to pay');
+  }
+
+  return {
+    centAmount,
+    currencyCode: basePrice.currencyCode,
+    fractionDigits: basePrice.fractionDigits,
+  };
 };
 
 /** Ready to be assigned to `pspInteractions`; undefined when the feature is disabled. */

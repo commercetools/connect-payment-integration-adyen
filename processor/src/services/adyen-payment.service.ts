@@ -53,7 +53,6 @@ import { PaymentAmount } from '@commercetools/connect-payments-sdk/dist/commerce
 import {
   getCartIdFromContext,
   getCheckoutTransactionItemIdFromContext,
-  getGiftCardPlannedCentAmountFromContext,
   getMerchantReturnUrlFromContext,
 } from '../libs/fastify/context/context';
 import { CreateSessionConverter } from './converters/create-session.converter';
@@ -109,7 +108,8 @@ import {
   AdyenRequestPayload,
   buildAdyenPaymentCustomFields,
   buildInterfaceInteraction,
-  isPaymentApproved,
+  calculateCartRemainingAmount,
+  calculatePaidCentAmount,
 } from './helper.service';
 import { AdyenPaymentDetailsFields } from '../custom-types/adyen-payment-details';
 import { PaypalUpdateOrderRequest } from '@adyen/api-library/lib/src/typings/checkout/paypalUpdateOrderRequest';
@@ -439,43 +439,28 @@ export class AdyenPaymentService extends AbstractPaymentService {
 
   /**
    * Calculates the remaining amount to be paid in the session after optimistic order cancellation.
-   * Only deducts approved payments that do NOT carry adyenOrderData — i.e. settled non-gift-card
-   * payments. Gift card payments with an active Adyen order are excluded because their orders are
-   * being cancelled and the actual deduction will happen once the ORDER_CLOSED webhook arrives.
+   *
+   * Gift card payments with an Adyen order are excluded because their orders are being cancelled and the
+   * actual deduction will happen once the ORDER_CLOSED webhook arrives.
+   *
+   * @param cart The cart, with `paymentInfo.payments[*]` expanded
+   * @returns The amount that is left to pay
    */
   public calculateRemainingAmount(cart: Cart): PaymentAmount {
-    const basePrice = cart.taxedPrice?.totalGross ?? cart.totalPrice;
-    const giftCardCentAmount = getGiftCardPlannedCentAmountFromContext();
-
-    const paidCentAmount = (cart.paymentInfo?.payments ?? [])
-      .map((ref) => ref.obj)
-      .filter(
-        (payment): payment is Payment =>
-          payment !== undefined &&
-          isPaymentApproved(payment) &&
-          payment.custom?.fields?.['adyenOrderData'] === undefined,
-      )
-      .reduce((sum, payment) => sum + payment.amountPlanned.centAmount, 0);
-
-    const centAmount = basePrice.centAmount - paidCentAmount - giftCardCentAmount;
-    if (centAmount <= 0) {
-      throw new ErrorInvalidOperation('Cart has no remaining amount to pay');
-    }
-
-    return {
-      centAmount,
-      currencyCode: basePrice.currencyCode,
-      fractionDigits: basePrice.fractionDigits,
-    };
+    return calculateCartRemainingAmount(cart);
   }
 
   public async createPayment(opts: { data: CreatePaymentRequestDTO }): Promise<CreatePaymentResponseDTO> {
-    const ctCart = await this.ctCartService.getCart({ id: getCartIdFromContext() });
+    const ctCart = await this.ctCartService.getCart({
+      id: getCartIdFromContext(),
+      expand: ['paymentInfo.payments[*]'],
+    });
     const isSplitPayment = isGiftCardSplitPayment(opts.data);
     const amountPlanned = await this.getAmountToPay({
       isSplitPayment,
       paymentMethod: opts.data.paymentMethod as Record<string, string>,
       cart: ctCart,
+      adyenOrderPspReference: opts.data.order?.pspReference,
     });
 
     const ctPayment = await this.ctPaymentService.createPayment({
@@ -2132,12 +2117,29 @@ export class AdyenPaymentService extends AbstractPaymentService {
     } as CreatePaymentResponseDTO;
   }
 
+  /**
+   * Returns the amount of a payment: what is left to pay on the cart, capped by the gift card balance for a
+   * gift card split payment.
+   *
+   * With partial payments enabled, gift card payments only count as paid when they belong to the Adyen order
+   * being paid. Orders that the shopper cancelled stay approved in commercetools until the ORDER_CLOSED
+   * notification arrives, and must not reduce the amount of a payment in a new order.
+   *
+   * @param opts.isSplitPayment Whether the payment is a gift card split payment
+   * @param opts.paymentMethod The payment method of the request
+   * @param opts.cart The cart, with `paymentInfo.payments[*]` expanded
+   * @param opts.adyenOrderPspReference The PSP reference of the Adyen order being paid, when there is one
+   * @returns The amount of the payment
+   */
   private async getAmountToPay(opts: {
     isSplitPayment: boolean;
     paymentMethod: Record<string, string>;
     cart: Cart;
+    adyenOrderPspReference?: string;
   }): Promise<PaymentAmount> {
-    const cartAmount = await this.ctCartService.getPaymentAmount({ cart: opts.cart });
+    const cartAmount = getConfig().adyenPartialPaymentsEnabled
+      ? this.calculateAmountLeftInOrder(opts.cart, opts.adyenOrderPspReference)
+      : await this.ctCartService.getPaymentAmount({ cart: opts.cart });
 
     if (opts.isSplitPayment) {
       const balanceResponse = await this.fetchGiftCardBalance({
@@ -2154,6 +2156,31 @@ export class AdyenPaymentService extends AbstractPaymentService {
     }
 
     return cartAmount;
+  }
+
+  /**
+   * Calculates what is left to pay on the cart, counting only the gift card payments of the given Adyen order.
+   *
+   * @param cart The cart, with `paymentInfo.payments[*]` expanded
+   * @param adyenOrderPspReference The PSP reference of the Adyen order being paid, when there is one
+   * @returns The amount that is left to pay
+   * @throws ErrorInvalidOperation when the cart has already been paid in full
+   */
+  private calculateAmountLeftInOrder(cart: Cart, adyenOrderPspReference?: string): PaymentAmount {
+    const basePrice = cart.taxedPrice?.totalGross ?? cart.totalPrice;
+    const centAmount = basePrice.centAmount - calculatePaidCentAmount(cart, { adyenOrderPspReference });
+
+    if (centAmount <= 0) {
+      throw new ErrorInvalidOperation('The cart has already been paid in full', {
+        fields: { resource: cart.id },
+      });
+    }
+
+    return {
+      centAmount,
+      currencyCode: basePrice.currencyCode,
+      fractionDigits: basePrice.fractionDigits,
+    };
   }
 
   private async fetchGiftCardBalance(opts: {
