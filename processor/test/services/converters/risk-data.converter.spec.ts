@@ -203,6 +203,23 @@ describe('risk-data.converter', () => {
     });
   });
 
+  test('it should only fetch the discount codes that match the cart', async () => {
+    enableRiskData(true);
+    const { converter, discountService } = buildDiscountService();
+    const cart = buildDiscountedCart();
+
+    const riskData = await converter.convert({
+      ...cart,
+      discountCodes: [
+        { discountCode: { typeId: 'discount-code', id: 'discount-code-stale' }, state: 'DoesNotMatchCart' },
+        ...cart.discountCodes,
+      ],
+    });
+
+    expect(discountService.getDiscountCodesByIds).toHaveBeenCalledWith({ ids: ['discount-code-1'] });
+    expect(riskData['riskdata.promotions.promotion2.promotionCode']).toBe('SUMMER10');
+  });
+
   test('it should fall back to the first non-empty name when the cart locale has no value', async () => {
     enableRiskData(true);
     const { converter } = buildDiscountService();

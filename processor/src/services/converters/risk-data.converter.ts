@@ -105,7 +105,10 @@ export class RiskDataConverter {
 
     const cartDiscountIds = getDiscountIds(promotions, 'cart-discount');
     const productDiscountIds = getDiscountIds(promotions, 'product-discount');
-    const discountCodeIds = cartDiscountIds.length > 0 ? cart.discountCodes.map((code) => code.discountCode.id) : [];
+    const discountCodeIds =
+      cartDiscountIds.length > 0
+        ? cart.discountCodes.filter((code) => code.state === 'MatchesCart').map((code) => code.discountCode.id)
+        : [];
 
     if (cartDiscountIds.length === 0 && productDiscountIds.length === 0) {
       return fetchedDiscounts;

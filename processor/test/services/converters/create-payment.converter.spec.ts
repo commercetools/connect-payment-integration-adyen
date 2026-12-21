@@ -14,7 +14,7 @@ import { RiskDataConverter } from '../../../src/services/converters/risk-data.co
 
 vi.spyOn(Helpers, 'buildReturnUrl').mockReturnValue('https://commercetools.com');
 
-const riskDataConverter = new RiskDataConverter(paymentSDK.ctAPI.client);
+const riskDataConverter = new RiskDataConverter(paymentSDK.ctDiscountService);
 
 describe('create-payment.converter', () => {
   const converter = new CreatePaymentConverter(
@@ -1090,7 +1090,10 @@ describe('create-payment.converter', () => {
       const result = await converter.convertExpressRequest({
         data: {} as CreatePaymentRequestDTO,
         cart,
-        payment: { id: 'express-payment-id', amountPlanned: { centAmount: 1000, currencyCode: 'EUR' } },
+        payment: {
+          id: 'express-payment-id',
+          amountPlanned: { centAmount: 1000, currencyCode: 'EUR', fractionDigits: 2 },
+        },
       });
 
       expect(riskDataSpy).toHaveBeenCalledWith(cart);
