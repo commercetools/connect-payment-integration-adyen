@@ -119,7 +119,7 @@ describe('adyen-order.service', () => {
     });
   });
 
-  describe('cancelCartOrder', () => {
+  describe('cancelOrderAndReversePayments', () => {
     const dto: CancelOrderRequestDTO = { orderData: 'order-data-1', pspReference: 'ORDER-PSP-1' };
     const mockCancelResponse = { pspReference: 'CANCEL-PSP', resultCode: CancelOrderResponse.ResultCodeEnum.Received };
 
@@ -166,7 +166,7 @@ describe('adyen-order.service', () => {
         .mockResolvedValue(mockGetPaymentResult);
 
       // Act
-      const result = await orderService.cancelCartOrder({ data: dto });
+      const result = await orderService.cancelOrderAndReversePayments({ data: dto });
 
       // Assert
       expect(result).toEqual(mockCancelResponse);
@@ -197,11 +197,11 @@ describe('adyen-order.service', () => {
       const updatePaymentSpy = vi.spyOn(DefaultPaymentService.prototype, 'updatePayment');
 
       // Act & Assert
-      await expect(orderService.cancelCartOrder({ data: dto })).rejects.toThrow();
+      await expect(orderService.cancelOrderAndReversePayments({ data: dto })).rejects.toThrow();
       expect(updatePaymentSpy).not.toHaveBeenCalled();
     });
 
-    test('should still return the cancellation when the payment update fails', async () => {
+    test('should fail the cancellation when the payment cannot be marked as reversed', async () => {
       // Arrange
       const cart = cartWithPayments([giftCardPayment({ id: 'payment-1', pspReference: 'ORDER-PSP-1' })]);
 
@@ -210,11 +210,8 @@ describe('adyen-order.service', () => {
       vi.spyOn(OrdersApi.prototype, 'cancelOrder').mockResolvedValueOnce(mockCancelResponse);
       vi.spyOn(DefaultPaymentService.prototype, 'updatePayment').mockRejectedValueOnce(new Error('CT failure'));
 
-      // Act
-      const result = await orderService.cancelCartOrder({ data: dto });
-
-      // Assert
-      expect(result).toEqual(mockCancelResponse);
+      // Act & Assert
+      await expect(orderService.cancelOrderAndReversePayments({ data: dto })).rejects.toThrow('CT failure');
     });
   });
 
@@ -319,6 +316,17 @@ describe('adyen-order.service', () => {
           state: 'Pending',
         }),
       });
+    });
+
+    test('should mark the payments as reversed even when Adyen rejects the cancellation', async () => {
+      const payment = approvedPaymentWithOrder('payment-1', 'ORDER-PSP-1', 'order-data-1');
+      vi.spyOn(orderService, 'cancelOrder').mockRejectedValueOnce(new Error('Order already closed'));
+
+      await orderService.cancelCartActiveOrders(cartWithPayments([payment]));
+
+      expect(DefaultPaymentService.prototype.updatePayment).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'payment-1' }),
+      );
     });
 
     test('should deduplicate payments that share the same adyenOrderPspReference', async () => {

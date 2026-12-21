@@ -219,15 +219,31 @@ export class NotificationConverter {
         const originalTx = ctPayment.transactions.find(
           (tx) => (tx.type === 'Charge' || tx.type === 'Authorization') && tx.state === 'Success',
         );
+        const amount = originalTx?.amount ?? this.populateAmount(item);
+        const mismatchedPendingReversal = this.findMismatchedPendingReversal(
+          ctPayment,
+          item.pspReference,
+          transactionType,
+        );
 
         results.push({
           merchantReference: item.merchantReference,
           pspReference: partialPspReference,
           transactions: [
+            ...(mismatchedPendingReversal
+              ? [
+                  {
+                    type: mismatchedPendingReversal.type,
+                    state: 'Failure',
+                    amount: mismatchedPendingReversal.amount,
+                    interactionId: item.pspReference,
+                  },
+                ]
+              : []),
             {
               type: transactionType,
               state: 'Success',
-              amount: originalTx?.amount ?? this.populateAmount(item),
+              amount,
               interactionId: item.pspReference,
             },
           ],
@@ -245,6 +261,33 @@ export class NotificationConverter {
 
     return results;
   };
+
+  /**
+   * Finds a pending reversal of the closed order whose type differs from the reversal that actually happened.
+   *
+   * The connector adds a pending reversal when it cancels the order, at the request of the shopper or when the
+   * merchant reverses the payment. When its type no longer matches, for example a cancellation of the
+   * authorization recorded before the charge reached commercetools, it is marked as failed and the actual
+   * reversal is recorded next to it, as the CANCEL_OR_REFUND notification does.
+   *
+   * @param ctPayment The partial payment to reverse
+   * @param orderPspReference The PSP reference of the closed order
+   * @param transactionType The type of the reversal that actually happened
+   * @returns The mismatched pending reversal, or undefined when there is none
+   */
+  private findMismatchedPendingReversal(
+    ctPayment: Payment,
+    orderPspReference: string,
+    transactionType: 'Refund' | 'CancelAuthorization',
+  ): Transaction | undefined {
+    return ctPayment.transactions.find(
+      (tx) =>
+        (tx.type === 'Refund' || tx.type === 'CancelAuthorization') &&
+        tx.type !== transactionType &&
+        tx.state === 'Pending' &&
+        (tx.interactionId === orderPspReference || tx.interfaceId === orderPspReference),
+    );
+  }
 
   /**
    * Whether a partial payment leg on a cancelled Adyen order was actually approved, and therefore
