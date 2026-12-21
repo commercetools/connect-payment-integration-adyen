@@ -1,43 +1,13 @@
-import { Cart, CommercetoolsClient, CurrencyConverters, LocalizedString } from '@commercetools/connect-payments-sdk';
+import {
+  Cart,
+  CommercetoolsDiscountService,
+  CurrencyConverters,
+  LocalizedString,
+} from '@commercetools/connect-payments-sdk';
 import { getConfig } from '../../config/config';
 import { CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING } from '../../constants/currencies';
 import { log } from '../../libs/logger';
 import { mapCoCoCustomLineItemToAdyenLineItem, mapCoCoLineItemToAdyenLineItem } from './helper.converter';
-
-/**
- * Fetches, in a single request, the details of the discounts applied to a cart that the cart itself
- * does not carry: the name and value of cart and product discounts, and the code of discount codes.
- */
-export const RISK_DATA_DISCOUNTS_QUERY = `query RiskDataDiscounts(
-  $cartDiscountsWhere: String!
-  $discountCodesWhere: String!
-  $productDiscountsWhere: String!
-  $withCartDiscounts: Boolean!
-  $withDiscountCodes: Boolean!
-  $withProductDiscounts: Boolean!
-) {
-  cartDiscounts(where: $cartDiscountsWhere, limit: 500) @include(if: $withCartDiscounts) {
-    results {
-      id
-      nameAllLocales { locale value }
-      value { type ... on RelativeDiscountValue { permyriad } }
-    }
-  }
-  discountCodes(where: $discountCodesWhere, limit: 500) @include(if: $withDiscountCodes) {
-    results {
-      id
-      code
-      cartDiscountRefs { id }
-    }
-  }
-  productDiscounts(where: $productDiscountsWhere, limit: 500) @include(if: $withProductDiscounts) {
-    results {
-      id
-      nameAllLocales { locale value }
-      value { type ... on RelativeDiscountValue { permyriad } }
-    }
-  }
-}`;
 
 export type AdyenRiskData = Record<string, string>;
 
@@ -86,41 +56,21 @@ type FetchedDiscounts = {
   codesByCartDiscountId: Map<string, string>;
 };
 
-type GraphQLDiscount = {
-  id: string;
-  nameAllLocales: { locale: string; value: string }[];
-  value: DiscountValue;
-};
-
-type GraphQLDiscountCode = {
-  id: string;
-  code: string;
-  cartDiscountRefs: { id: string }[];
-};
-
-type RiskDataDiscountsResponse = {
-  data?: {
-    cartDiscounts?: { results: GraphQLDiscount[] };
-    discountCodes?: { results: GraphQLDiscountCode[] };
-    productDiscounts?: { results: GraphQLDiscount[] };
-  };
-};
-
 /**
  * Builds the Adyen `additionalData.riskdata.*` entries of a payment request from the cart.
  */
 export class RiskDataConverter {
-  private readonly ctClient: CommercetoolsClient;
+  private readonly ctDiscountService: CommercetoolsDiscountService;
 
-  constructor(ctClient: CommercetoolsClient) {
-    this.ctClient = ctClient;
+  constructor(ctDiscountService: CommercetoolsDiscountService) {
+    this.ctDiscountService = ctDiscountService;
   }
 
   /**
    * Builds one basket entry per line item and custom line item, and one promotion entry per discount
    * that reduced the cart total. Fields without a value are omitted.
-   * The names, codes and percentages of the discounts are fetched in a single GraphQL request, only when
-   * the cart has discounts. If that request fails, the promotions are sent without them.
+   * The names, codes and percentages of the discounts are fetched only when the cart has discounts.
+   * If that fails, the promotions are sent without them.
    *
    * @param cart - The cart being paid.
    * @returns The risk data entries, or an empty object when ADYEN_RISK_DATA_ENABLED is disabled.
@@ -162,33 +112,20 @@ export class RiskDataConverter {
     }
 
     try {
-      const response = await this.ctClient
-        .graphql()
-        .post({
-          body: {
-            query: RISK_DATA_DISCOUNTS_QUERY,
-            variables: {
-              cartDiscountsWhere: buildIdPredicate(cartDiscountIds),
-              discountCodesWhere: buildIdPredicate(discountCodeIds),
-              productDiscountsWhere: buildIdPredicate(productDiscountIds),
-              withCartDiscounts: cartDiscountIds.length > 0,
-              withDiscountCodes: discountCodeIds.length > 0,
-              withProductDiscounts: productDiscountIds.length > 0,
-            },
-          },
-        })
-        .execute();
+      const [cartDiscounts, productDiscounts, discountCodes] = await Promise.all([
+        this.ctDiscountService.getCartDiscountsByIds({ ids: cartDiscountIds }),
+        this.ctDiscountService.getProductDiscountsByIds({ ids: productDiscountIds }),
+        this.ctDiscountService.getDiscountCodesByIds({ ids: discountCodeIds }),
+      ]);
 
-      const data = (response.body as RiskDataDiscountsResponse).data;
-
-      data?.cartDiscounts?.results.forEach((discount) =>
-        fetchedDiscounts.cartDiscounts.set(discount.id, toDiscountDetails(discount)),
+      cartDiscounts.forEach((discount) =>
+        fetchedDiscounts.cartDiscounts.set(discount.id, { name: discount.name, value: discount.value }),
       );
-      data?.productDiscounts?.results.forEach((discount) =>
-        fetchedDiscounts.productDiscounts.set(discount.id, toDiscountDetails(discount)),
+      productDiscounts.forEach((discount) =>
+        fetchedDiscounts.productDiscounts.set(discount.id, { name: discount.name, value: discount.value }),
       );
-      data?.discountCodes?.results.forEach((discountCode) =>
-        discountCode.cartDiscountRefs.forEach((cartDiscount) =>
+      discountCodes.forEach((discountCode) =>
+        discountCode.cartDiscounts.forEach((cartDiscount) =>
           fetchedDiscounts.codesByCartDiscountId.set(cartDiscount.id, discountCode.code),
         ),
       );
@@ -375,29 +312,6 @@ const getDiscountIds = (promotions: Promotion[], typeId: string): string[] => {
   return promotions
     .filter((promotion) => promotion.discount.typeId === typeId)
     .map((promotion) => promotion.discount.id);
-};
-
-/**
- * Builds a query predicate that matches the given IDs.
- *
- * @param ids - The resource IDs.
- * @returns The predicate, or a predicate that matches nothing when there are no IDs.
- */
-const buildIdPredicate = (ids: string[]): string => {
-  return ids.length > 0 ? `id in (${ids.map((id) => JSON.stringify(id)).join(', ')})` : 'id = ""';
-};
-
-/**
- * Converts a discount returned by GraphQL to its name and value.
- *
- * @param discount - The GraphQL discount.
- * @returns The discount details with the name as a localized string.
- */
-const toDiscountDetails = (discount: GraphQLDiscount): DiscountDetails => {
-  return {
-    name: Object.fromEntries(discount.nameAllLocales.map((name) => [name.locale, name.value])),
-    value: discount.value,
-  };
 };
 
 /**

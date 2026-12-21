@@ -8,6 +8,7 @@ import {
   CommercetoolsPaymentMethodService,
   CommercetoolsPaymentService,
   CommercetoolsRecurringPaymentJobService,
+  CommercetoolsDiscountService,
   ContextProvider,
   JWTAuthenticationHook,
   JWTAuthenticationManager,
@@ -77,6 +78,7 @@ describe('/operations APIs', () => {
     ctOrderService: vi.fn() as unknown as CommercetoolsOrderService,
     ctPaymentMethodService: vi.fn() as unknown as CommercetoolsPaymentMethodService,
     ctRecurringPaymentJobService: vi.fn() as unknown as CommercetoolsRecurringPaymentJobService,
+    ctDiscountService: vi.fn() as unknown as CommercetoolsDiscountService,
     orderService: vi.fn() as unknown as ConstructorParameters<typeof AdyenPaymentService>[0]['orderService'],
   });
 

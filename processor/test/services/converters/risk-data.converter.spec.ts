@@ -1,11 +1,7 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
-import { Cart, CommercetoolsClient } from '@commercetools/connect-payments-sdk';
+import { Cart, CommercetoolsDiscountService } from '@commercetools/connect-payments-sdk';
 import * as Config from '../../../src/config/config';
-import {
-  RISK_DATA_DISCOUNTS_QUERY,
-  RiskDataConverter,
-  withRiskData,
-} from '../../../src/services/converters/risk-data.converter';
+import { RiskDataConverter, withRiskData } from '../../../src/services/converters/risk-data.converter';
 import { mockGetCartResultShippingModeSimple } from '../../utils/mock-cart-data';
 
 const money = (centAmount: number) => ({
@@ -15,42 +11,32 @@ const money = (centAmount: number) => ({
   fractionDigits: 2,
 });
 
-const localized = (en: string) => [
-  { locale: 'de', value: '' },
-  { locale: 'en', value: en },
+const localized = (en: string) => ({ de: '', en });
+
+const cartDiscounts = [
+  { id: 'cart-discount-code', name: localized('Ten percent off'), value: { type: 'relative', permyriad: 1000 } },
+  { id: 'cart-discount-auto', name: localized('Five euro off'), value: { type: 'absolute', money: [] } },
 ];
 
-const discountsResponse = {
-  data: {
-    cartDiscounts: {
-      results: [
-        {
-          id: 'cart-discount-code',
-          nameAllLocales: localized('Ten percent off'),
-          value: { type: 'relative', permyriad: 1000 },
-        },
-        { id: 'cart-discount-auto', nameAllLocales: localized('Five euro off'), value: { type: 'absolute' } },
-      ],
-    },
-    discountCodes: {
-      results: [{ id: 'discount-code-1', code: 'SUMMER10', cartDiscountRefs: [{ id: 'cart-discount-code' }] }],
-    },
-    productDiscounts: {
-      results: [
-        {
-          id: 'product-discount-1',
-          nameAllLocales: localized('Summer sale'),
-          value: { type: 'relative', permyriad: 2000 },
-        },
-      ],
-    },
-  },
-};
+const productDiscounts = [
+  { id: 'product-discount-1', name: localized('Summer sale'), value: { type: 'relative', permyriad: 2000 } },
+];
 
-const buildClient = (execute: () => Promise<unknown>) => {
-  const post = vi.fn().mockReturnValue({ execute });
-  const client = { graphql: () => ({ post }) } as unknown as CommercetoolsClient;
-  return { client, post };
+const discountCodes = [
+  { id: 'discount-code-1', code: 'SUMMER10', cartDiscounts: [{ typeId: 'cart-discount', id: 'cart-discount-code' }] },
+];
+
+const buildDiscountService = () => {
+  const discountService = {
+    getCartDiscountsByIds: vi.fn().mockResolvedValue(cartDiscounts),
+    getProductDiscountsByIds: vi.fn().mockResolvedValue(productDiscounts),
+    getDiscountCodesByIds: vi.fn().mockResolvedValue(discountCodes),
+  };
+
+  return {
+    discountService,
+    converter: new RiskDataConverter(discountService as unknown as CommercetoolsDiscountService),
+  };
 };
 
 const enableRiskData = (enabled: boolean) => {
@@ -166,34 +152,27 @@ describe('risk-data.converter', () => {
 
   test('it should neither build risk data nor query commercetools when ADYEN_RISK_DATA_ENABLED is disabled', async () => {
     enableRiskData(false);
-    const { client, post } = buildClient(async () => ({ body: discountsResponse }));
+    const { converter, discountService } = buildDiscountService();
 
-    const riskData = await new RiskDataConverter(client).convert(buildDiscountedCart());
+    const riskData = await converter.convert(buildDiscountedCart());
 
     expect(riskData).toEqual({});
-    expect(post).not.toHaveBeenCalled();
+    expect(discountService.getCartDiscountsByIds).not.toHaveBeenCalled();
+    expect(discountService.getProductDiscountsByIds).not.toHaveBeenCalled();
+    expect(discountService.getDiscountCodesByIds).not.toHaveBeenCalled();
   });
 
-  test('it should map the basket and every applied discount with a single query for the discount details', async () => {
+  test('it should map the basket and every applied discount with the discount details', async () => {
     enableRiskData(true);
-    const { client, post } = buildClient(async () => ({ body: discountsResponse }));
+    const { converter, discountService } = buildDiscountService();
 
-    const riskData = await new RiskDataConverter(client).convert(buildDiscountedCart());
+    const riskData = await converter.convert(buildDiscountedCart());
 
-    expect(post).toHaveBeenCalledTimes(1);
-    expect(post).toHaveBeenCalledWith({
-      body: {
-        query: RISK_DATA_DISCOUNTS_QUERY,
-        variables: {
-          cartDiscountsWhere: 'id in ("cart-discount-code", "cart-discount-auto")',
-          discountCodesWhere: 'id in ("discount-code-1")',
-          productDiscountsWhere: 'id in ("product-discount-1")',
-          withCartDiscounts: true,
-          withDiscountCodes: true,
-          withProductDiscounts: true,
-        },
-      },
+    expect(discountService.getCartDiscountsByIds).toHaveBeenCalledWith({
+      ids: ['cart-discount-code', 'cart-discount-auto'],
     });
+    expect(discountService.getProductDiscountsByIds).toHaveBeenCalledWith({ ids: ['product-discount-1'] });
+    expect(discountService.getDiscountCodesByIds).toHaveBeenCalledWith({ ids: ['discount-code-1'] });
     expect(riskData).toEqual({
       'riskdata.basket.item1.itemID': 'product-id-1',
       'riskdata.basket.item1.sku': 'variant-sku-1',
@@ -226,22 +205,21 @@ describe('risk-data.converter', () => {
 
   test('it should fall back to the first non-empty name when the cart locale has no value', async () => {
     enableRiskData(true);
-    const { client } = buildClient(async () => ({ body: discountsResponse }));
+    const { converter } = buildDiscountService();
 
-    const riskData = await new RiskDataConverter(client).convert({ ...buildDiscountedCart(), locale: 'de' });
+    const riskData = await converter.convert({ ...buildDiscountedCart(), locale: 'de' });
 
     expect(riskData['riskdata.basket.item1.productTitle']).toBe('Rucksack');
     expect(riskData['riskdata.basket.item2.productTitle']).toBe('Gift wrapping');
     expect(riskData['riskdata.promotions.promotion4.promotionName']).toBe('Five euro off');
   });
 
-  test('it should send the promotions without names, codes and fetched percentages when the query fails', async () => {
+  test('it should send the promotions without names, codes and fetched percentages when fetching the discounts fails', async () => {
     enableRiskData(true);
-    const { client } = buildClient(async () => {
-      throw new Error('insufficient_scope');
-    });
+    const { converter, discountService } = buildDiscountService();
+    discountService.getCartDiscountsByIds.mockRejectedValue(new Error('insufficient_scope'));
 
-    const riskData = await new RiskDataConverter(client).convert(buildDiscountedCart());
+    const riskData = await converter.convert(buildDiscountedCart());
 
     expect(riskData).toMatchObject({
       'riskdata.basket.item1.sku': 'variant-sku-1',
@@ -256,11 +234,13 @@ describe('risk-data.converter', () => {
 
   test('it should only map the basket and not query commercetools when the cart has no discounts', async () => {
     enableRiskData(true);
-    const { client, post } = buildClient(async () => ({ body: discountsResponse }));
+    const { converter, discountService } = buildDiscountService();
 
-    const riskData = await new RiskDataConverter(client).convert(mockGetCartResultShippingModeSimple());
+    const riskData = await converter.convert(mockGetCartResultShippingModeSimple());
 
-    expect(post).not.toHaveBeenCalled();
+    expect(discountService.getCartDiscountsByIds).not.toHaveBeenCalled();
+    expect(discountService.getProductDiscountsByIds).not.toHaveBeenCalled();
+    expect(discountService.getDiscountCodesByIds).not.toHaveBeenCalled();
     expect(Object.keys(riskData).some((key) => key.startsWith('riskdata.promotions'))).toBe(false);
     expect(riskData['riskdata.basket.item1.sku']).toBe('variant-sku-1');
   });

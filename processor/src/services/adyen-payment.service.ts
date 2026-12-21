@@ -12,6 +12,7 @@ import {
   TransactionState,
   CommercetoolsPaymentMethodService,
   CommercetoolsRecurringPaymentJobService,
+  CommercetoolsDiscountService,
   ErrorRequiredField,
   ErrorResourceNotFound,
   PaymentMethod,
@@ -136,6 +137,7 @@ export type AdyenPaymentServiceOptions = {
   ctOrderService: CommercetoolsOrderService;
   ctPaymentMethodService: CommercetoolsPaymentMethodService;
   ctRecurringPaymentJobService: CommercetoolsRecurringPaymentJobService;
+  ctDiscountService: CommercetoolsDiscountService;
   orderService: AdyenOrderService;
 };
 
@@ -170,7 +172,7 @@ export class AdyenPaymentService extends AbstractPaymentService {
     this.createPaymentConverter = new CreatePaymentConverter(
       this.ctPaymentMethodService,
       this.ctCartService,
-      new RiskDataConverter(paymentSDK.ctAPI.client),
+      new RiskDataConverter(opts.ctDiscountService),
     );
     this.confirmPaymentConverter = new ConfirmPaymentConverter();
     this.notificationConverter = new NotificationConverter(this.ctPaymentService);
