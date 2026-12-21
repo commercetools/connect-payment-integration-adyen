@@ -60,6 +60,21 @@ function SavedMethodItem({ method, selected, onClick }: SavedMethodItemProps) {
   );
 }
 
+const TERMS_CHECKBOX_ID = 'termsCheck';
+
+function TermsCheckbox() {
+  return (
+    <label className="cs-terms">
+      <input type="checkbox" id={TERMS_CHECKBOX_ID} />
+      I agree to the <a href="#">terms and conditions</a>
+    </label>
+  );
+}
+
+function areTermsAccepted(): boolean {
+  return (document.getElementById(TERMS_CHECKBOX_ID) as HTMLInputElement | null)?.checked ?? false;
+}
+
 interface PaymentContainerProps {
   component: MountableComponent;
   onPay: () => void;
@@ -90,6 +105,11 @@ function PaymentContainer({ component, onPay, showStore, showRecurringMessage, s
 
   return (
     <div className="cs-component-wrap">
+      {hasOwnButton && !isSaved && (
+        <div className="cs-terms-area">
+          <TermsCheckbox />
+        </div>
+      )}
       <div ref={containerRef} className="cs-component-mount" />
       {!hasOwnButton && isRedirect && (
         <div className="cs-redirect-notice">
@@ -112,12 +132,7 @@ function PaymentContainer({ component, onPay, showStore, showRecurringMessage, s
       )}
       {!hasOwnButton && (
         <div className="cs-pay-area">
-          {!isSaved && (
-            <label className="cs-terms">
-              <input type="checkbox" id="termsCheck" />
-              I agree to the <a href="#">terms and conditions</a>
-            </label>
-          )}
+          {!isSaved && <TermsCheckbox />}
           <div className="cs-pay-actions">
             <button className="btn btn-primary cs-pay-btn" onClick={onPay}>Pay now</button>
             {isSaved && onRemoveSaved && (
@@ -176,7 +191,17 @@ export default function ComponentsTab({ enabler, paymentMethods, savedMethods, i
 
       let instance: MountableComponent;
       if (hasOwnButton) {
-        instance = builder.build({ showPayButton: true });
+        // Components with their own button (wallets, Klarna widget) run onPayButtonClick before paying,
+        // the same hook checkout uses to check the terms.
+        instance = builder.build({
+          showPayButton: true,
+          onPayButtonClick: async () => {
+            if (!areTermsAccepted()) {
+              onError('Please accept the terms and conditions.');
+              throw new Error('terms_not_accepted');
+            }
+          },
+        });
         instancesRef.current[type] = instance;
       } else {
         instance = instancesRef.current[type] ?? builder.build({ showPayButton: false });
@@ -241,8 +266,7 @@ export default function ComponentsTab({ enabler, paymentMethods, savedMethods, i
 
   const handlePay = useCallback(async () => {
     if (!selectedSaved) {
-      const terms = document.getElementById('termsCheck') as HTMLInputElement | null;
-      if (!terms?.checked) { onError('Please accept the terms and conditions.'); return; }
+      if (!areTermsAccepted()) { onError('Please accept the terms and conditions.'); return; }
     }
     try {
       const c = component || savedComponent;

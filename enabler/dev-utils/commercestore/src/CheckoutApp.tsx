@@ -1,9 +1,9 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import Header from './components/Header.tsx';
 import ToastContainer from './components/Toast.tsx';
 import Spinner from './components/Spinner.tsx';
 import CartInput from './components/checkout/CartInput.tsx';
-import CheckoutContent from './components/checkout/CheckoutContent.tsx';
+import CheckoutContent, { type TabId } from './components/checkout/CheckoutContent.tsx';
 import QuickCartModal from './components/cart/QuickCartModal.tsx';
 import CustomCartModal from './components/cart/CustomCartModal.tsx';
 import { useCheckout } from './hooks/useCheckout.ts';
@@ -60,6 +60,8 @@ export default function CheckoutApp() {
   const [showQuickCart, setShowQuickCart] = useState(false);
   const [showCustomCart, setShowCustomCart] = useState(false);
   const [result, setResult] = useState<CheckoutResult | null>(null);
+  const [activeTab, setActiveTab] = useState<TabId | null>(null);
+  const paymentFailedRef = useRef(false);
   const { toasts, addToast, removeToast } = useToast();
   const { cart, enabler, paymentMethods, dropinMethods, savedMethods, loading, error, load, reset, removeSavedMethod } = useCheckout();
 
@@ -71,7 +73,10 @@ export default function CheckoutApp() {
   const handleStartCheckout = useCallback(async () => {
     try {
       await load(cartId, {
-        onComplete: (r) => setResult(r),
+        onComplete: (r) => {
+          paymentFailedRef.current = !r.isSuccess;
+          setResult(r);
+        },
         onError: (e) => setResult({ isSuccess: false, message: e.message || String(e) }),
       });
     } catch (e) {
@@ -79,10 +84,16 @@ export default function CheckoutApp() {
     }
   }, [cartId, load, addToast]);
 
+  // Mirrors checkout, which reloads the payment step after a failed payment: the Drop-in stays on its
+  // final error screen otherwise, and a partial payment has to start again anyway.
   const handleResultClose = useCallback(() => {
-    if (result?.isSuccess) { reset(); setCartId(''); }
+    if (result?.isSuccess) { reset(); setCartId(''); setActiveTab(null); }
     setResult(null);
-  }, [result, reset]);
+    if (paymentFailedRef.current) {
+      paymentFailedRef.current = false;
+      void handleStartCheckout();
+    }
+  }, [result, reset, handleStartCheckout]);
 
   const handlePayError = useCallback((msg: string) => addToast('error', msg), [addToast]);
   const handlePaySuccess = useCallback((r: CheckoutResult) => setResult(r), []);
@@ -117,6 +128,8 @@ export default function CheckoutApp() {
             onSuccess={handlePaySuccess}
             onError={handlePayError}
             onSavedMethodRemoved={removeSavedMethod}
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
           />
         )}
       </div>

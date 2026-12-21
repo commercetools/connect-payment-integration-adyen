@@ -1,8 +1,13 @@
 import { config } from '../../config/config';
 import { PaymentMethodsRequest } from '@adyen/api-library/lib/src/typings/checkout/paymentMethodsRequest';
-import { CommercetoolsCartService, CurrencyConverters } from '@commercetools/connect-payments-sdk';
-import { convertPaymentMethodFromAdyenFormat, getBlockedPaymentMethods } from './helper.converter';
-import { getAllowedPaymentMethodsFromContext, getCartIdFromContext } from '../../libs/fastify/context/context';
+import { Cart, CommercetoolsCartService, CurrencyConverters } from '@commercetools/connect-payments-sdk';
+import { PaymentAmount } from '@commercetools/connect-payments-sdk/dist/commercetools/types/payment.type';
+import {
+  convertPaymentMethodFromAdyenFormat,
+  getBlockedPaymentMethods,
+  getCountryCodeFromCart,
+} from './helper.converter';
+import { getAllowedPaymentMethodsFromContext } from '../../libs/fastify/context/context';
 import { PaymentMethodsRequestDTO, PaymentMethodsResponseDTO } from '../../dtos/adyen-payment.dto';
 import { PaymentMethodsResponse } from '@adyen/api-library/lib/src/typings/checkout/paymentMethodsResponse';
 import { CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING } from '../../constants/currencies';
@@ -14,16 +19,22 @@ export class PaymentMethodsConverter {
     this.ctCartService = ctCartService;
   }
 
-  public async convertRequest(opts: { data: PaymentMethodsRequestDTO }): Promise<PaymentMethodsRequest> {
-    const cart = await this.ctCartService.getCart({
-      id: getCartIdFromContext(),
-    });
-    const paymentAmount = await this.ctCartService.getPaymentAmount({
-      cart,
-    });
+  /**
+   * Converts the payment methods request into the Adyen payment methods request.
+   *
+   * @param opts.data The payment methods request
+   * @param opts.cart The cart that is being paid
+   * @param opts.amountPlanned The amount that is left to pay, in commercetools units
+   * @returns The Adyen payment methods request
+   */
+  public convertRequest(opts: {
+    data: PaymentMethodsRequestDTO;
+    cart: Cart;
+    amountPlanned: PaymentAmount;
+  }): PaymentMethodsRequest {
     const blockedPaymentMethods = getBlockedPaymentMethods({
-      cart,
-      isRecurringCart: this.ctCartService.isRecurringCart(cart),
+      cart: opts.cart,
+      isRecurringCart: this.ctCartService.isRecurringCart(opts.cart),
     });
 
     return {
@@ -31,14 +42,14 @@ export class PaymentMethodsConverter {
       amount: {
         value: CurrencyConverters.convertWithMapping({
           mapping: CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING,
-          amount: paymentAmount.centAmount,
-          currencyCode: paymentAmount.currencyCode,
+          amount: opts.amountPlanned.centAmount,
+          currencyCode: opts.amountPlanned.currencyCode,
         }),
-        currency: paymentAmount.currencyCode,
+        currency: opts.amountPlanned.currencyCode,
       },
-      countryCode: cart.country,
+      countryCode: opts.data.countryCode ?? getCountryCodeFromCart(opts.cart),
       merchantAccount: config.adyenMerchantAccount,
-      shopperReference: cart.customerId,
+      shopperReference: opts.cart.customerId,
       ...(blockedPaymentMethods.length > 0 && { blockedPaymentMethods }),
     };
   }

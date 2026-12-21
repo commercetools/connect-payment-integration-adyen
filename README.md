@@ -421,13 +421,13 @@ This feature enables split payments using the [Adyen Orders API](https://docs.ad
 
 #### Re-starting a partial payment flow
 
-If the shopper abandons the flow and a new session is created while a previous Adyen Order is still active, the connector **automatically cancels any existing open Adyen Orders** before creating the new session. This means:
+If the shopper leaves a split payment halfway, for example after applying a gift card but before paying the rest, and later comes back to the payment step, the connector **automatically cancels the unfinished split payment** and the shopper starts again from the full amount. Any gift card amount that was held is released back to the card. In practice:
 
-- Adyen Orders with an approved (authorized or captured, not reverted) CT payment that carries `adyenOrderData` are cancelled via the Adyen Orders API.
-- The new session amount is recalculated **optimistically**: the gift card payments are excluded from the total immediately, without waiting for Adyen to confirm the cancellation via the `ORDER_CLOSED` webhook. The final CT payment deduction happens when that webhook arrives.
-- Cancellation failures are logged but do not block the new session from being created.
+- Only split payments where a gift card was actually charged or held are cancelled.
+- The shopper sees the full amount straight away, without waiting for Adyen to confirm that the gift card was released. The payment records in commercetools are updated once Adyen confirms it (through the `ORDER_CLOSED` notification).
+- If the cancellation fails, the error is logged and the shopper can still continue to pay.
 
-> **UI limitation:** because a new Adyen session must always be created from scratch (to reflect any cart changes and maintain security), the Drop-in cannot resume a partially-paid state. The shopper will need to re-apply the gift card in the new session.
+> **UI limitation:** every visit to the payment step starts from the current cart, so that any change to the cart is reflected and the amount is always correct. The Drop-in therefore cannot resume a split payment that was left halfway, and the shopper needs to apply the gift card again.
 
 #### Configuration
 

@@ -14,6 +14,8 @@ import {
   CreatePaymentRequestDTO,
   CreatePaymentResponseDTO,
   CreateSessionRequestDTO,
+  CreateAdvancedSessionRequestDTO,
+  CreateAdvancedSessionResponseDTO,
   CreateSessionResponseDTO,
   NotificationTokenizationDTO,
   NotificationRequestDTO,
@@ -88,6 +90,20 @@ export const adyenPaymentRoutes = async (
       };
       const resp = await opts.paymentService.createSession({
         data,
+      });
+
+      return reply.status(200).send(resp);
+    },
+  );
+
+  fastify.post<{ Body: CreateAdvancedSessionRequestDTO; Reply: CreateAdvancedSessionResponseDTO }>(
+    '/advanced-sessions',
+    {
+      preHandler: [opts.sessionHeaderAuthHook.authenticate()],
+    },
+    async (request, reply) => {
+      const resp = await opts.paymentService.createAdvancedSession({
+        data: request.body,
       });
 
       return reply.status(200).send(resp);
