@@ -27,7 +27,7 @@
   "dependencies": {
     "@adyen/api-library": "32.3.0",
     "@commercetools-backend/loggers": "27.19.0",
-    "@commercetools/connect-payments-sdk": "1.8.0",
+    "@commercetools/connect-payments-sdk": "1.9.0",
     "@fastify/autoload": "6.6.0",
     "@fastify/cors": "11.4.3",
     "@fastify/formbody": "9.0.2",
@@ -65,7 +65,8 @@
     "@commercetools/composable-commerce-test-data": {
       "@commercetools-frontend/application-config": {
         "ajv": "8.20.0",
-        "dompurify": "3.5.1"
+        "dompurify": "3.5.1",
+        "jsdom": "31.3.0"
       }
     },
     "nodemon": {

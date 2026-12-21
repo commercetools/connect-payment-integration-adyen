@@ -22,6 +22,7 @@ const paymentService = new AdyenPaymentService({
   ctOrderService: paymentSDK.ctOrderService,
   ctPaymentMethodService: paymentSDK.ctPaymentMethodService,
   ctRecurringPaymentJobService: paymentSDK.ctRecurringPaymentJobService,
+  ctDiscountService: paymentSDK.ctDiscountService,
   orderService,
 });
 
