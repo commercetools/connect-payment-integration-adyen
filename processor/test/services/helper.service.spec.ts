@@ -358,4 +358,29 @@ describe('buildAdyenPaymentCustomFields', () => {
       expect(createOrUpdate).toHaveBeenCalledTimes(typeKey === AdyenPaymentDetailsTypeKey ? 0 : 1);
     },
   );
+
+  test('drops undefined values so no setCustomField action removes a field the payment lacks', async () => {
+    // Arrange: Adyen closes the order on the last partial payment and returns it without orderData
+    vi.spyOn(paymentSDK.ctCustomTypeService, 'getById').mockResolvedValue({
+      ...merchantType,
+      key: AdyenPaymentDetailsTypeKey,
+    });
+
+    // Act
+    const result = await buildAdyenPaymentCustomFields(paymentWithCustomType, {
+      adyenOrderData: undefined,
+      adyenOrderPspReference: 'ORDER-PSP-1',
+    });
+
+    // Assert
+    expect(result).toEqual({ customFieldValues: { adyenOrderPspReference: 'ORDER-PSP-1' } });
+  });
+
+  test('returns no update when every value is undefined', async () => {
+    // Act
+    const result = await buildAdyenPaymentCustomFields(paymentWithCustomType, { adyenOrderData: undefined });
+
+    // Assert
+    expect(result).toEqual({});
+  });
 });

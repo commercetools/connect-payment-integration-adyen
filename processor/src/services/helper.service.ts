@@ -209,12 +209,21 @@ export const getAdyenPaymentCustomFields = (ctPayment: Payment): AdyenPaymentDet
  * A payment without a custom type gets the connector's own type assigned. Once a type is in place — the
  * connector's own or a merchant-owned one, in which case the field definitions are added to it — only the values
  * are set, so that neither the type nor any field outside {@link AdyenPaymentDetailsFields} is replaced.
- *
+ * Undefined values are dropped: a setCustomField action without a value removes the field, and commercetools
+ * rejects removing a field the payment does not carry.
  */
 export const buildAdyenPaymentCustomFields = async (
   ctPayment: Payment,
-  fields: AdyenPaymentDetailsFields,
+  givenFields: AdyenPaymentDetailsFields,
 ): Promise<AdyenPaymentCustomFieldsUpdate> => {
+  const fields = Object.fromEntries(
+    Object.entries(givenFields).filter(([, value]) => value !== undefined),
+  ) as AdyenPaymentDetailsFields;
+
+  if (Object.keys(fields).length === 0) {
+    return {};
+  }
+
   if (!ctPayment.custom) {
     return {
       customFields: GenerateAdyenPaymentDetailsCustomFieldsDraft(fields),
