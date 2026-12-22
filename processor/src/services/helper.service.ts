@@ -6,6 +6,7 @@ import {
 } from '@commercetools/connect-payments-sdk';
 import { Money } from '@commercetools/platform-sdk';
 import { getConfig } from '../config/config';
+import { getPaymentMethodConfig } from '../config/payment-method.config';
 import {
   AdyenDonationState,
   AdyenPaymentDetailsFields,
@@ -149,6 +150,27 @@ export const isPaymentApproved = (payment: Payment): boolean => {
   return payment.transactions.some(
     (tx) => (tx.state === 'Success' || tx.state === 'Pending') && (tx.type === 'Authorization' || tx.type === 'Charge'),
   );
+};
+
+/**
+ * Returns the transaction type that reverses an approved payment: a refund when the payment was charged, or
+ * will be charged because its payment method is captured automatically, and a cancellation of the
+ * authorization otherwise.
+ *
+ * Deciding from the payment method keeps the type stable while the charge is still on its way. A gift card,
+ * for example, is captured automatically, so its reversal is a refund even before the charge reaches
+ * commercetools.
+ *
+ * @param payment The approved payment to reverse
+ * @returns The transaction type of the reversal
+ */
+export const getReversalTransactionType = (payment: Payment): 'Refund' | 'CancelAuthorization' => {
+  const hasSuccessfulCharge = payment.transactions.some((tx) => tx.type === 'Charge' && tx.state === 'Success');
+  const method = payment.paymentMethodInfo?.method;
+  const isCapturedAutomatically =
+    method !== undefined && getPaymentMethodConfig()[method]?.supportSeparateCapture === false;
+
+  return hasSuccessfulCharge || isCapturedAutomatically ? 'Refund' : 'CancelAuthorization';
 };
 
 /** Ready to be assigned to `pspInteractions`; undefined when the feature is disabled. */

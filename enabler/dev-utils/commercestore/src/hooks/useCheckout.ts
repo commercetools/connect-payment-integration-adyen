@@ -78,9 +78,9 @@ export function useCheckout(): {
       setDropinMethods(methodsData.dropins);
 
       if (storedEnabled && cartData.customerId) {
-        const stored = await instance.getStoredPaymentMethods({ allowedMethodTypes: ['card', ...Object.keys(METHOD_LABELS)] }).catch(() => [] as StoredPaymentMethod[]);
+        const stored = await instance.getStoredPaymentMethods({ allowedMethodTypes: ['card', ...Object.keys(METHOD_LABELS)] }).catch(() => ({ storedPaymentMethods: [] as StoredPaymentMethod[] }));
         console.log('[useCheckout] getStoredPaymentMethods raw:', JSON.stringify(stored, null, 2));
-        setSavedMethods(stored ?? []);
+        setSavedMethods(stored.storedPaymentMethods ?? []);
       }
 
       setEnabler(instance);

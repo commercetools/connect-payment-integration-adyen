@@ -344,7 +344,7 @@ export const adyenPaymentRoutes = async (
       preHandler: [opts.sessionHeaderAuthHook.authenticate()],
     },
     async (request, reply) => {
-      const resp = await opts.orderService.cancelOrder({ data: request.body });
+      const resp = await opts.orderService.cancelOrderAndReversePayments({ data: request.body });
       return reply.status(200).send(resp);
     },
   );
