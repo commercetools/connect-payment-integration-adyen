@@ -105,6 +105,7 @@ import {
   extractCollapsedTypeFromBrand,
   isCollapsedTypePayment,
   isGiftCardSplitPayment,
+  isKlarnaWidgetPayment,
 } from './converters/helper.converter';
 import {
   AdyenPaymentCustomFieldsUpdate,
@@ -482,6 +483,7 @@ export class AdyenPaymentService extends AbstractPaymentService {
     const isSplitPayment = isGiftCardSplitPayment(opts.data);
     const amountPlanned = await this.getAmountToPay({
       isSplitPayment,
+      isKlarnaWidgetPayment: isKlarnaWidgetPayment(opts.data),
       paymentMethod: opts.data.paymentMethod as Record<string, string>,
       cart: ctCart,
     });
@@ -2137,12 +2139,21 @@ export class AdyenPaymentService extends AbstractPaymentService {
     } as CreatePaymentResponseDTO;
   }
 
+  /**
+   * Resolves the amount of a new payment.
+   *
+   * The Klarna widget creates the payment before the checkout redeems the gift card, so it deducts the gift card
+   * planned amount of the session as well.
+   */
   private async getAmountToPay(opts: {
     isSplitPayment: boolean;
+    isKlarnaWidgetPayment: boolean;
     paymentMethod: Record<string, string>;
     cart: Cart;
   }): Promise<PaymentAmount> {
-    const cartAmount = await this.ctCartService.getPaymentAmount({ cart: opts.cart });
+    const cartAmount = opts.isKlarnaWidgetPayment
+      ? await this.ctCartService.getPlannedPaymentAmount({ cart: opts.cart })
+      : await this.ctCartService.getPaymentAmount({ cart: opts.cart });
 
     if (opts.isSplitPayment) {
       const balanceResponse = await this.fetchGiftCardBalance({
