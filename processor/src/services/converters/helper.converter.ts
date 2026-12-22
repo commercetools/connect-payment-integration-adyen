@@ -261,6 +261,56 @@ export const mapCoCoCartItemsToAdyenLineItems = (
   return adyenLineItems;
 };
 
+/**
+ * Description of the line item that represents the part of the cart covered by other payments.
+ */
+export const OTHER_PAYMENTS_LINE_ITEM_DESCRIPTION = 'Paid with other payment methods';
+
+/**
+ * Aligns the Adyen line items with the amount of a single payment.
+ *
+ * The line items always describe the whole cart, but a payment can cover only part of it when
+ * the cart is split across several payments (for example a gift card plus Klarna). Payment
+ * methods such as Klarna compute the order amount from the line items, so when their total
+ * exceeds the payment amount, a negative line item for the difference is appended.
+ *
+ * @param lineItems The Adyen line items that describe the whole cart
+ * @param amount The amount of the payment the line items are sent with
+ * @returns The line items whose total matches the payment amount
+ */
+export const alignAdyenLineItemsWithPaymentAmount = (
+  lineItems: LineItem[],
+  amount: { centAmount: number; currencyCode: string },
+): LineItem[] => {
+  const paymentAmountValue = CurrencyConverters.convertWithMapping({
+    mapping: CURRENCIES_FROM_ISO_TO_ADYEN_MAPPING,
+    amount: amount.centAmount,
+    currencyCode: amount.currencyCode,
+  });
+
+  const lineItemsTotalValue = lineItems.reduce(
+    (total, lineItem) => total + (lineItem.amountIncludingTax ?? 0) * (lineItem.quantity ?? 1),
+    0,
+  );
+
+  const coveredByOtherPaymentsValue = lineItemsTotalValue - paymentAmountValue;
+  if (coveredByOtherPaymentsValue <= 0) {
+    return lineItems;
+  }
+
+  return [
+    ...lineItems,
+    {
+      description: OTHER_PAYMENTS_LINE_ITEM_DESCRIPTION,
+      quantity: 1,
+      amountExcludingTax: -coveredByOtherPaymentsValue,
+      amountIncludingTax: -coveredByOtherPaymentsValue,
+      taxAmount: 0,
+      taxPercentage: 0,
+    },
+  ];
+};
+
 export const populateCartAddress = (address?: CartAddress): Address => {
   return {
     country: address?.country || '',

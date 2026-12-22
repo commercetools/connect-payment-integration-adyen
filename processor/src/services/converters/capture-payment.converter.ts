@@ -2,7 +2,11 @@ import { config } from '../../config/config';
 import { PaymentCaptureRequest } from '@adyen/api-library/lib/src/typings/checkout/paymentCaptureRequest';
 import { CapturePaymentRequest } from '../types/operation.type';
 import { LineItem } from '@adyen/api-library/lib/src/typings/checkout/lineItem';
-import { mapCoCoCartItemsToAdyenLineItems, mapCoCoOrderItemsToAdyenLineItems } from './helper.converter';
+import {
+  alignAdyenLineItemsWithPaymentAmount,
+  mapCoCoCartItemsToAdyenLineItems,
+  mapCoCoOrderItemsToAdyenLineItems,
+} from './helper.converter';
 import { log } from '../../libs/logger';
 import {
   CommercetoolsCartService,
@@ -33,9 +37,9 @@ export class CapturePaymentConverter {
       opts.payment.paymentMethodInfo.method &&
       METHODS_REQUIRE_LINE_ITEMS.includes(opts.payment.paymentMethodInfo.method)
     ) {
-      adyenLineItems = await this.retrievePaymentAssociatedLineItems(
-        opts.payment.id,
-        opts.payment.paymentMethodInfo.method,
+      adyenLineItems = alignAdyenLineItemsWithPaymentAmount(
+        await this.retrievePaymentAssociatedLineItems(opts.payment.id, opts.payment.paymentMethodInfo.method),
+        opts.payment.amountPlanned,
       );
     }
 
