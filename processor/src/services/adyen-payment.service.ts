@@ -111,6 +111,7 @@ import {
   AdyenRequestPayload,
   buildAdyenPaymentCustomFields,
   buildInterfaceInteraction,
+  getReversalTransactionType,
   isPaymentApproved,
 } from './helper.service';
 import { AdyenPaymentDetailsFields } from '../custom-types/adyen-payment-details';
@@ -949,14 +950,11 @@ export class AdyenPaymentService extends AbstractPaymentService {
     const hasCharge = transactionStateChecker('Charge', ['Success']);
     const hasAuthorization = transactionStateChecker('Authorization', ['Success']);
 
-    let transactionType: 'Refund' | 'CancelAuthorization';
-    if (hasCharge) {
-      transactionType = 'Refund';
-    } else if (hasAuthorization) {
-      transactionType = 'CancelAuthorization';
-    } else {
+    if (!hasCharge && !hasAuthorization) {
       throw new ErrorInvalidOperation(`There is no successful payment transaction to reverse.`);
     }
+
+    const transactionType = getReversalTransactionType(request.payment);
 
     const adyenOrder = this.getAdyenOrderReference(request.payment);
 

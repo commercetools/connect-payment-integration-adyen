@@ -752,6 +752,40 @@ describe('adyen-payment.service - modifyPayment', () => {
       );
     });
 
+    test('uses Refund for a gift card in an Adyen order even before its charge reaches commercetools', async () => {
+      // Given
+      const giftCardPaymentAuthOnly: Payment = {
+        ...paymentWithAdyenOrder,
+        paymentMethodInfo: { ...paymentWithAdyenOrder.paymentMethodInfo, method: 'giftcard' },
+        transactions: [
+          {
+            id: 'tx-auth',
+            type: 'Authorization',
+            state: 'Success',
+            amount: { type: 'centPrecision', centAmount: 120000, currencyCode: 'GBP', fractionDigits: 2 },
+            timestamp: '2024-02-13T00:00:00.000Z',
+          },
+        ],
+      };
+      const updateSpy = vi
+        .spyOn(DefaultPaymentService.prototype, 'updatePayment')
+        .mockResolvedValue(mockUpdatePaymentResult);
+      vi.spyOn(OrdersApi.prototype, 'cancelOrder').mockResolvedValue({
+        pspReference: 'CANCEL-REQUEST-PSP-456',
+        resultCode: CancelOrderResponse.ResultCodeEnum.Received,
+      });
+
+      // Act
+      await paymentService.reversePayment({ payment: giftCardPaymentAuthOnly });
+
+      // Expect
+      expect(updateSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          transaction: expect.objectContaining({ type: 'Refund', interactionId: 'ORDER-PSP-123' }),
+        }),
+      );
+    });
+
     test('throws when there is no successful Charge or Authorization to reverse', async () => {
       // Given
       const paymentWithoutSuccessfulTransaction: Payment = { ...mockGetPaymentResult, transactions: [] };

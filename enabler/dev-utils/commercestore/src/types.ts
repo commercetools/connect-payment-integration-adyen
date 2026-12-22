@@ -218,7 +218,7 @@ export interface EnablerInstance {
   createExpressBuilder(type: string): Promise<ExpressBuilder>;
   createStoredPaymentMethodBuilder(type: string): Promise<ComponentBuilder>;
   isStoredPaymentMethodsEnabled?(): Promise<boolean>;
-  getStoredPaymentMethods(opts: { allowedMethodTypes: string[] }): Promise<StoredPaymentMethod[]>;
+  getStoredPaymentMethods(opts: { allowedMethodTypes: string[] }): Promise<{ storedPaymentMethods?: StoredPaymentMethod[] }>;
 }
 
 export type EnablerConstructor = new (config: EnablerConfig) => EnablerInstance;
