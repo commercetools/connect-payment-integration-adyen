@@ -1,3 +1,4 @@
+import type { AdyenCheckoutError, KlarnaWidgetAuthorizeResponse, UIElement } from "@adyen/adyen-web";
 import { ICore, Klarna } from "@adyen/adyen-web";
 import { DefaultAdyenComponent } from "../base";
 
@@ -14,6 +15,51 @@ export type KlarnaWidgetConfiguration = KlarnaConfiguration & {
    */
   beforeAuthorize?: () => Promise<unknown>;
 };
+
+/**
+ * Error reported to `onError` when the shopper closes the Klarna popup.
+ *
+ * It has the shape of an `AdyenCheckoutError` of type `CANCEL`. Adyen Web declares `AdyenCheckoutError` in its types
+ * but does not export the class at runtime, so it cannot be instantiated here.
+ */
+export class KlarnaWidgetCancelError extends Error {
+  readonly cause: unknown;
+  readonly options: { cause?: unknown };
+
+  constructor(cause: unknown) {
+    super("Shopper closed the Klarna widget");
+    this.name = "CANCEL";
+    this.cause = cause;
+    this.options = { cause };
+  }
+}
+
+/**
+ * Tells whether an error is the response the Klarna widget reports when it does not approve the authorization but
+ * keeps its form available, which happens when the shopper closes the Klarna popup.
+ *
+ * @param error The error passed to `onError`
+ * @returns Whether the error is that Klarna widget response
+ */
+const isKlarnaWidgetNotApprovedResponse = (error: unknown): error is KlarnaWidgetAuthorizeResponse =>
+  typeof error === "object" &&
+  error !== null &&
+  "approved" in error &&
+  error.approved === false &&
+  "show_form" in error &&
+  error.show_form === true;
+
+/**
+ * Turns the response the Klarna widget reports when the shopper closes its popup into a `CANCEL` error.
+ *
+ * Adyen Web hands that raw Klarna response to `onError`, without a name or a message, while other payment methods
+ * report a closed popup as an error of type `CANCEL`. Any other error is returned unchanged.
+ *
+ * @param error The error passed to `onError`
+ * @returns The `CANCEL` error for a closed Klarna popup, the original error otherwise
+ */
+export const toKlarnaWidgetError = <E>(error: E): E | KlarnaWidgetCancelError =>
+  isKlarnaWidgetNotApprovedResponse(error) ? new KlarnaWidgetCancelError(error) : error;
 
 /**
  * Tells whether a Klarna method pays through the Klarna widget.
@@ -39,6 +85,30 @@ export class KlarnaWidgetElement extends Klarna {
     if (props?.beforeAuthorize) {
       this.runBeforeAuthorize(props.beforeAuthorize);
     }
+  }
+
+  /**
+   * Wraps `onError` so a closed Klarna popup reaches it as a `CANCEL` error raised by this element.
+   *
+   * The Klarna widget calls `onError` with its raw authorize response and no element, so without this the
+   * merchant cannot tell a closed popup from a failure and keeps the payment attempt open.
+   *
+   * @param props The merged component and global properties
+   * @returns The properties with the wrapped `onError`
+   */
+  protected override formatProps(props: KlarnaWidgetConfiguration): KlarnaWidgetConfiguration {
+    const formattedProps = super.formatProps(props);
+    const onError = formattedProps.onError;
+
+    if (!onError) {
+      return formattedProps;
+    }
+
+    return {
+      ...formattedProps,
+      onError: (error: AdyenCheckoutError, element?: UIElement) =>
+        onError(toKlarnaWidgetError(error), element ?? this.elementRef),
+    };
   }
 
   /**
