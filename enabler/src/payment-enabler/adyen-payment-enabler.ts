@@ -54,7 +54,8 @@ export type BaseOptions = {
  *   through the processor keep working.
  * - Express checkout buttons use the express flow ({@link AdyenExpressFlow}).
  *
- * The stored payment methods queries read the connector configuration directly and do not start any flow.
+ * Asking whether stored payment methods are enabled reads the connector configuration and does not start any
+ * flow. Listing them starts the session flow when there is something to list, as their components need it.
  */
 export class AdyenPaymentEnabler implements PaymentEnabler {
   private sessionFlow: AdyenSessionFlow;
@@ -193,12 +194,27 @@ export class AdyenPaymentEnabler implements PaymentEnabler {
     return !!storedPaymentMethodsConfig?.isEnabled;
   }
 
+  /**
+   * Returns the stored payment methods of the shopper of the given types, without their tokens.
+   *
+   * When there is at least one to return, it waits for the session flow first. Their components can only be
+   * built on it, so the stored payment methods are never returned before they can be built and mounted, and
+   * are not returned at all when Adyen Web cannot start. When there is none, as for the Drop-in, it does not
+   * start the session flow, so no Adyen session is created and the active orders of the cart are kept.
+   *
+   * @param opts.allowedMethodTypes The payment method types to return
+   * @returns The stored payment methods of the given types
+   */
   async getStoredPaymentMethods({ allowedMethodTypes }: { allowedMethodTypes: string[] }) {
     const storedPaymentMethodsConfig = await this.connectorConfig.getStoredPaymentMethodsConfig();
     const storedPaymentMethods =
       storedPaymentMethodsConfig?.storedPaymentMethods
         .map(({ token, ...storedPaymentMethod }) => storedPaymentMethod)
         .filter((method) => allowedMethodTypes.includes(method.type));
+
+    if (storedPaymentMethods?.length) {
+      await this.getSessionFlowBaseOptions();
+    }
 
     return { storedPaymentMethods };
   }
