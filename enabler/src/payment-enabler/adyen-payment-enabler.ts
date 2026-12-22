@@ -53,8 +53,6 @@ export type BaseOptions = {
  * - The Drop-in uses the advanced flow ({@link AdyenAdvancedFlow}), so partial payments with orders created
  *   through the processor keep working.
  * - Express checkout buttons use the express flow ({@link AdyenExpressFlow}).
- *
- * The stored payment methods queries read the connector configuration directly and do not start any flow.
  */
 export class AdyenPaymentEnabler implements PaymentEnabler {
   private sessionFlow: AdyenSessionFlow;
@@ -193,12 +191,22 @@ export class AdyenPaymentEnabler implements PaymentEnabler {
     return !!storedPaymentMethodsConfig?.isEnabled;
   }
 
+  /**
+   * Returns the stored payment methods of the given types, waiting for the session flow when there are any.
+   *
+   * @param opts.allowedMethodTypes The payment method types to return
+   * @returns The stored payment methods of the given types
+   */
   async getStoredPaymentMethods({ allowedMethodTypes }: { allowedMethodTypes: string[] }) {
     const storedPaymentMethodsConfig = await this.connectorConfig.getStoredPaymentMethodsConfig();
     const storedPaymentMethods =
       storedPaymentMethodsConfig?.storedPaymentMethods
         .map(({ token, ...storedPaymentMethod }) => storedPaymentMethod)
         .filter((method) => allowedMethodTypes.includes(method.type));
+
+    if (storedPaymentMethods?.length) {
+      await this.getSessionFlowBaseOptions();
+    }
 
     return { storedPaymentMethods };
   }
