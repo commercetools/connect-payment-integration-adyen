@@ -274,7 +274,10 @@ describe('adyen-payment.service - modifyPayment', () => {
         },
       };
 
-      vi.spyOn(DefaultPaymentService.prototype, 'getPayment').mockResolvedValue(mockGetPaymentResultKlarnaPayLater);
+      vi.spyOn(DefaultPaymentService.prototype, 'getPayment').mockResolvedValue({
+        ...mockGetPaymentResultKlarnaPayLater,
+        amountPlanned: { type: 'centPrecision', currencyCode: 'USD', centAmount: 300000, fractionDigits: 2 },
+      });
       vi.spyOn(DefaultPaymentService.prototype, 'updatePayment').mockResolvedValue(
         mockUpdatePaymentResultKlarnaPayLater,
       );
@@ -348,7 +351,10 @@ describe('adyen-payment.service - modifyPayment', () => {
         },
       };
 
-      vi.spyOn(DefaultPaymentService.prototype, 'getPayment').mockResolvedValue(mockGetPaymentResultKlarnaPayLater);
+      vi.spyOn(DefaultPaymentService.prototype, 'getPayment').mockResolvedValue({
+        ...mockGetPaymentResultKlarnaPayLater,
+        amountPlanned: { type: 'centPrecision', currencyCode: 'USD', centAmount: 300000, fractionDigits: 2 },
+      });
       vi.spyOn(DefaultPaymentService.prototype, 'updatePayment').mockResolvedValue(
         mockUpdatePaymentResultKlarnaPayLater,
       );

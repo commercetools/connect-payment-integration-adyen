@@ -1,5 +1,6 @@
 import { PaymentRequest } from '@adyen/api-library/lib/src/typings/checkout/paymentRequest';
 import { ThreeDSRequestData } from '@adyen/api-library/lib/src/typings/checkout/threeDSRequestData';
+import { LineItem } from '@adyen/api-library/lib/src/typings/checkout/lineItem';
 
 import { config, getConfig } from '../../config/config';
 import {
@@ -17,6 +18,7 @@ import {
   populateApplicationInfo,
   populateCartAddress,
   mapCoCoCartItemsToAdyenLineItems,
+  alignAdyenLineItemsWithPaymentAmount,
   getCountryCodeFromCart,
   extractShopperName,
   extractStoredPaymentMethodId,
@@ -64,7 +66,10 @@ export class CreatePaymentConverter {
     const shopperStatement = getShopperStatement();
     const shopperName = extractShopperName(opts.cart);
     const storedPaymentMethodsData = await this.populateStoredPaymentMethodsData(opts.data, opts.cart);
-    const lineItems = mapCoCoCartItemsToAdyenLineItems(opts.cart, opts.data.paymentMethod?.type);
+    const lineItems = alignAdyenLineItemsWithPaymentAmount(
+      mapCoCoCartItemsToAdyenLineItems(opts.cart, opts.data.paymentMethod?.type),
+      opts.payment.amountPlanned,
+    );
     const riskData = await this.riskDataConverter.convert(opts.cart);
     return {
       ...requestData,
@@ -89,7 +94,7 @@ export class CreatePaymentConverter {
       }),
       ...(futureOrderNumber && { merchantOrderReference: futureOrderNumber }),
       ...(lineItems.length > 0 && { lineItems }),
-      ...this.populateAdditionalPaymentMethodData(opts.data, opts.cart),
+      ...this.populateAdditionalPaymentMethodData(opts.data, opts.cart, lineItems),
       applicationInfo: populateApplicationInfo(),
       ...(shopperStatement && { shopperStatement }),
       ...storedPaymentMethodsData,
@@ -171,7 +176,10 @@ export class CreatePaymentConverter {
     const deliveryAddress = this.ctCartService.getOneShippingAddress({ cart: opts.cart });
     const shopperStatement = getShopperStatement();
     const shopperName = extractShopperName(opts.cart);
-    const lineItems = mapCoCoCartItemsToAdyenLineItems(opts.cart, opts.data.paymentMethod?.type);
+    const lineItems = alignAdyenLineItemsWithPaymentAmount(
+      mapCoCoCartItemsToAdyenLineItems(opts.cart, opts.data.paymentMethod?.type),
+      opts.payment.amountPlanned,
+    );
     const riskData = await this.riskDataConverter.convert(opts.cart);
 
     return {
@@ -197,7 +205,7 @@ export class CreatePaymentConverter {
       }),
       ...(futureOrderNumber && { merchantOrderReference: futureOrderNumber }),
       ...(lineItems.length > 0 && { lineItems }),
-      ...this.populateAdditionalPaymentMethodData(opts.data, opts.cart),
+      ...this.populateAdditionalPaymentMethodData(opts.data, opts.cart, lineItems),
       applicationInfo: populateApplicationInfo(),
       ...(shopperStatement && { shopperStatement }),
       ...(shopperName && { shopperName }),
@@ -410,17 +418,17 @@ export class CreatePaymentConverter {
     return !!countryCode && paymentMethodConfig.tokenizationAllowedCountries.includes(countryCode);
   }
 
-  private populateAdditionalPaymentMethodData(data: CreatePaymentRequestDTO, cart: Cart) {
+  private populateAdditionalPaymentMethodData(data: CreatePaymentRequestDTO, cart: Cart, lineItems: LineItem[]) {
     switch (data?.paymentMethod?.type) {
       case 'scheme':
         return this.populateAdditionalCardData();
       // clearpay is the same as afterpaytouch
       case 'clearpay':
       case 'afterpaytouch': {
-        return this.populateAfterpayData(cart, data.paymentMethod.type);
+        return this.populateAfterpayData(cart, lineItems);
       }
       case 'klarna_b2b': {
-        return this.populateKlarnaB2BData(cart, data.paymentMethod.type);
+        return this.populateKlarnaB2BData(cart, lineItems);
       }
       case 'econtext': {
         return this.populateJCSData({
@@ -445,9 +453,8 @@ export class CreatePaymentConverter {
     };
   }
 
-  private populateAfterpayData(cart: Cart, paymentMethodType: string): Partial<PaymentRequest> {
+  private populateAfterpayData(cart: Cart, lineItems: LineItem[]): Partial<PaymentRequest> {
     const { billingAddress, shippingAddress } = cart;
-    const lineItems = mapCoCoCartItemsToAdyenLineItems(cart, paymentMethodType);
 
     return {
       shopperReference: cart.customerId ?? cart.anonymousId ?? randomUUID(),
@@ -456,11 +463,10 @@ export class CreatePaymentConverter {
     };
   }
 
-  private populateKlarnaB2BData(cart: Cart, paymentMethodType: string): Partial<PaymentRequest> {
+  private populateKlarnaB2BData(cart: Cart, lineItems: LineItem[]): Partial<PaymentRequest> {
     const { billingAddress } = cart;
     const { company } = billingAddress || {};
 
-    const lineItems = mapCoCoCartItemsToAdyenLineItems(cart, paymentMethodType);
     return {
       company: {
         name: company ?? '',

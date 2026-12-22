@@ -16,6 +16,8 @@ import {
   extractCollapsedTypeFromBrand,
   isCollapsedTypePayment,
   extractCardBrand,
+  alignAdyenLineItemsWithPaymentAmount,
+  OTHER_PAYMENTS_LINE_ITEM_DESCRIPTION,
 } from '../../../src/services/converters/helper.converter';
 import * as StoredPaymentMethodsConfig from '../../../src/config/stored-payment-methods.config';
 import { SUPPORTED_ADYEN_PAYMENT_METHOD_TYPES } from '../../../src/config/payment-method.config';
@@ -519,6 +521,59 @@ describe('helper.converter', () => {
     });
 
     expect(getPaymentMethodsBlockedForRecurring()).toEqual([]);
+  });
+
+  describe('alignAdyenLineItemsWithPaymentAmount', () => {
+    const lineItems: LineItem[] = [
+      {
+        id: 'sku-1',
+        description: 'Product',
+        quantity: 2,
+        amountExcludingTax: 2500,
+        amountIncludingTax: 3000,
+        taxAmount: 500,
+        taxPercentage: 2000,
+      },
+      {
+        id: 'shipping',
+        description: 'Shipping',
+        quantity: 1,
+        amountExcludingTax: 1500,
+        amountIncludingTax: 2122,
+        taxAmount: 622,
+        taxPercentage: 2000,
+      },
+    ];
+
+    test('it should return the line items unchanged when their total matches the payment amount', () => {
+      const actual = alignAdyenLineItemsWithPaymentAmount(lineItems, { centAmount: 8122, currencyCode: 'EUR' });
+
+      expect(actual).toEqual(lineItems);
+    });
+
+    test('it should append a negative line item for the part of the cart covered by other payments', () => {
+      const actual = alignAdyenLineItemsWithPaymentAmount(lineItems, { centAmount: 7122, currencyCode: 'EUR' });
+
+      expect(actual).toEqual([
+        ...lineItems,
+        {
+          description: OTHER_PAYMENTS_LINE_ITEM_DESCRIPTION,
+          quantity: 1,
+          amountExcludingTax: -1000,
+          amountIncludingTax: -1000,
+          taxAmount: 0,
+          taxPercentage: 0,
+        },
+      ]);
+    });
+
+    test('it should convert the payment amount to the Adyen minor units before comparing', () => {
+      const clpLineItems: LineItem[] = [{ id: 'sku-1', quantity: 1, amountIncludingTax: 10000 }];
+
+      const actual = alignAdyenLineItemsWithPaymentAmount(clpLineItems, { centAmount: 80, currencyCode: 'CLP' });
+
+      expect(actual[1]).toEqual(expect.objectContaining({ amountIncludingTax: -2000 }));
+    });
   });
 
   describe('getBlockedPaymentMethods', () => {
