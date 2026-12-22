@@ -224,6 +224,41 @@ describe('adyen-payment.service - gift card split payment', () => {
       );
     });
 
+    test('deducts the gift card planned amount for a Klarna widget payment', async () => {
+      const plannedAmountSpy = vi
+        .spyOn(DefaultCartService.prototype, 'getPlannedPaymentAmount')
+        .mockResolvedValue({ ...mockGetPaymentAmount, centAmount: 149000 });
+
+      const adyenPaymentService = new AdyenPaymentService(opts);
+      await adyenPaymentService.createPayment({
+        data: { paymentMethod: { type: 'klarna', subtype: 'sdk' } as Record<string, string> },
+      });
+
+      expect(plannedAmountSpy).toHaveBeenCalled();
+      expect(DefaultCartService.prototype.getPaymentAmount).not.toHaveBeenCalled();
+      expect(DefaultPaymentService.prototype.createPayment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          amountPlanned: expect.objectContaining({ centAmount: 149000 }),
+        }),
+      );
+    });
+
+    test('does not deduct the gift card planned amount for a Klarna redirect payment', async () => {
+      const plannedAmountSpy = vi.spyOn(DefaultCartService.prototype, 'getPlannedPaymentAmount');
+
+      const adyenPaymentService = new AdyenPaymentService(opts);
+      await adyenPaymentService.createPayment({
+        data: { paymentMethod: { type: 'klarna' } as Record<string, string> },
+      });
+
+      expect(plannedAmountSpy).not.toHaveBeenCalled();
+      expect(DefaultPaymentService.prototype.createPayment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          amountPlanned: expect.objectContaining({ centAmount: 150000 }),
+        }),
+      );
+    });
+
     test('uses cart amount directly when payment is not a gift card split payment', async () => {
       const cardPaymentOpts: { data: CreatePaymentRequestDTO } = {
         data: { paymentMethod: { type: 'scheme' } as Record<string, string> },

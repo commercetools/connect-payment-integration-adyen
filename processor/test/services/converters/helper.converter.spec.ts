@@ -17,6 +17,7 @@ import {
   isCollapsedTypePayment,
   extractCardBrand,
   alignAdyenLineItemsWithPaymentAmount,
+  isKlarnaWidgetPayment,
   OTHER_PAYMENTS_LINE_ITEM_DESCRIPTION,
 } from '../../../src/services/converters/helper.converter';
 import * as StoredPaymentMethodsConfig from '../../../src/config/stored-payment-methods.config';
@@ -521,6 +522,35 @@ describe('helper.converter', () => {
     });
 
     expect(getPaymentMethodsBlockedForRecurring()).toEqual([]);
+  });
+
+  describe('isKlarnaWidgetPayment', () => {
+    test.each(['klarna', 'klarna_account', 'klarna_paynow'])(
+      'it should return true for a %s payment through the Klarna widget',
+      (type) => {
+        expect(isKlarnaWidgetPayment({ paymentMethod: { type, subtype: 'sdk' } })).toBe(true);
+      },
+    );
+
+    test('it should return false for a Klarna B2B payment, which always redirects', () => {
+      expect(isKlarnaWidgetPayment({ paymentMethod: { type: 'klarna_b2b', subtype: 'sdk' } })).toBe(false);
+    });
+
+    test('it should return false for a Klarna payment through the redirect', () => {
+      expect(isKlarnaWidgetPayment({ paymentMethod: { type: 'klarna' } })).toBe(false);
+    });
+
+    test('it should return false for a PayPal payment, which also sends the sdk subtype', () => {
+      expect(
+        isKlarnaWidgetPayment({
+          paymentMethod: { type: 'paypal', subtype: 'sdk' },
+        }),
+      ).toBe(false);
+    });
+
+    test('it should return false when there is no payment method', () => {
+      expect(isKlarnaWidgetPayment({})).toBe(false);
+    });
   });
 
   describe('alignAdyenLineItemsWithPaymentAmount', () => {

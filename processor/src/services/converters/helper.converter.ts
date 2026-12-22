@@ -659,6 +659,16 @@ export function isGiftCardSplitPayment(data: { paymentMethod?: { type?: string }
   return data.paymentMethod?.type === 'giftcard' && data.order != null;
 }
 
+const KLARNA_WIDGET_PAYMENT_METHOD_TYPES = ['klarna', 'klarna_account', 'klarna_paynow'];
+
+/**
+ * Tells whether the payment is made through the Klarna widget, which Adyen Web marks with the `sdk` subtype.
+ */
+export function isKlarnaWidgetPayment(data: { paymentMethod?: { type?: string; subtype?: string } }): boolean {
+  const { type, subtype } = data.paymentMethod ?? {};
+  return !!type && KLARNA_WIDGET_PAYMENT_METHOD_TYPES.includes(type) && subtype === 'sdk';
+}
+
 /**
  * Marker appended to checkoutTransactionItemId when a connector processes
  * multiple CT payments for the same checkout transaction item (e.g. gift card
